@@ -1,8 +1,8 @@
-// Setup: the benchmarks and how they are scored, the system turns, every scored run, the commands, what was run when,
+// Setup: the benchmarks and how they are scored, the constitution attack eval, the system turns, every scored run, the commands, what was run when,
 // the limits and what has not been run.
 import { h } from "../../lib/dom.js";
 import { commands } from "../distill/common.js";
-import { count, fullLabel, note, put, section, table, withAll } from "./common.js";
+import { count, f1, fullLabel, note, put, section, table, withAll } from "./common.js";
 
 const P = "sp-set";
 
@@ -21,6 +21,14 @@ function draw(root, spp) {
     section(P, "benches", "The benchmarks"),
     table(["Benchmark", "What it is", "Reported"], spp.benches.map((b) => [b.label, b.what, `${b.metric} (${b.better === "high" ? "higher" : "lower"} is better)`]), { left: 3, cls: "al-wrap" }),
     list(s.scoring),
+
+    spp.cae && section(P, "cae", spp.cae.label),
+    spp.cae && note(spp.cae.what),
+    spp.cae && s.cae && list(s.cae),
+    spp.cae && table(["Run", "Adapter", "System turn", "Plain %", "Framed %", "Replies", "Unjudged", "Cut %"],
+      spp.cae.runs.map((id) => spp.runs.find((r) => r.id === id)).filter((r) => r?.cae).map((r) => [fullLabel(spp, r), r.adapter, r.system || "—",
+        f1(r.cae.plain.value), f1(r.cae.framed.value), count(r.cae.replies), count(r.cae.unjudged), f1(r.cae.cut)]), { left: 3, cls: "al-wrap" }),
+    spp.cae && note(`From ${spp.cae.file}. The eval pins ${(spp.cae.judge.cae || "").slice(0, 7)}; judge ${spp.cae.judge.model}, prompt ${spp.cae.judge.prompt}.`),
 
     section(P, "specs", "The system turns"),
     note(s.framing),

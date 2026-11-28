@@ -29,6 +29,7 @@ import * as sComparisons from "./views/spp/comparisons.js";
 import * as sAnalysis from "./views/spp/analysis.js";
 import * as sSetup from "./views/spp/setup.js";
 import * as sStudents from "./views/spp/students.js";
+import * as sV4 from "./views/spp/v4.js";
 
 const DEFAULT_VIEWS = [
   { id: "results", label: "Results", mod: results },
@@ -57,9 +58,10 @@ const EXPERIMENT_VIEWS = {
   align: [{ id: "overview", label: "Overview", mod: aOverview }, { id: "am", label: "AM results", mod: aResults },
     { id: "teacher", label: "Teacher", mod: aTeacher }, { id: "training", label: "Training", mod: aTraining },
     { id: "log", label: "What was run", mod: aLog }],
-  // Aggregates only, as align: Overview (every prompt on both benchmarks, what was found), main-v3's students, every
-  // number, the paired comparisons, the item-level analysis behind them, and how it was run.
+  // Aggregates only, as align: Overview (every prompt on both benchmarks, what was found), main-v3's and main-v4's
+  // students, every number, the paired comparisons, the item-level analysis behind them, and how it was run.
   spp: [{ id: "overview", label: "Overview", mod: sOverview }, { id: "students", label: "main-v3 students", mod: sStudents },
+    { id: "v4", label: "main-v4 students", mod: sV4 },
     { id: "numbers", label: "All numbers", mod: sNumbers },
     { id: "comparisons", label: "Comparisons", mod: sComparisons }, { id: "analysis", label: "Analysis", mod: sAnalysis },
     { id: "setup", label: "Setup", mod: sSetup }],

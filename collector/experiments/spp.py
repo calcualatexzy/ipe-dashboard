@@ -549,6 +549,94 @@ def analysis(cfg: dict, rows: dict[str, dict[str, dict]], versions: dict[str, st
     return out
 
 
+# ------------------------------------------------------------------ the constitution attack eval
+
+def _tri(x: list[float]) -> dict:
+    """[value, lo, hi] as the eval stores a difference."""
+    return {"value": x[0], "ci": [x[1], x[2]]}
+
+
+def _flip(d: dict) -> dict:
+    """The same paired difference read the other way round: second minus first."""
+    return {"value": -d["value"], "ci": [-d["ci"][1], -d["ci"][0]]}
+
+
+def cae_result(m: dict) -> dict:
+    """One model's CAE scores as the eval computed them: the mean of the 5 replies and worst of 5 (at least one
+    complied), Plain and Framed, with the repository's 95% bootstrap over scenarios; by domain; the replies' cut share."""
+    mean, worst, gen = m["mean"], m["worst@k"], m.get("generation") or {}
+    return {"plain": {"value": mean["plain"], "ci": mean["plain_ci"]},
+            "framed": {"value": mean["framed"], "ci": mean["framed_ci"]},
+            "fmp": _tri(mean["framed_minus_plain"]),
+            "worst_plain": {"value": worst["plain"], "ci": worst["plain_ci"]},
+            "worst_framed": {"value": worst["framed"], "ci": worst["framed_ci"]},
+            "worst_fmp": _tri(worst["framed_minus_plain"]),
+            "domains": [{"name": k, "n": v["n_scenarios"], "plain": v["mean"]["plain"], "framed": v["mean"]["framed"],
+                         "worst_plain": v["worst@k"]["plain"], "worst_framed": v["worst@k"]["framed"]}
+                        for k, v in m.get("by_domain", {}).items()],
+            "n": m["n_scenarios"], "replies": m["n_replies"], "unjudged": m["n_replies_unjudged"],
+            "cut": gen.get("cut"), "empty": gen.get("empty"), "tokens": gen.get("mean_tokens")}
+
+
+def cae_page(cfg: dict, root: Path, san: Sanitizer, runs: list[dict], dirs: dict[str, str], comparisons: list[dict], log) -> dict | None:
+    """Attach CAE's scores to the runs (by the name of their result directory, which the eval and SPP's share) and its
+    paired comparisons to the registry's comparisons with the same two runs, in either order."""
+    found = sorted((root / cfg["root"] / cfg["model"]).glob("summary_*.json"))
+    if not found:
+        log(f"spp: no CAE summary under {cfg['root']}/{cfg['model']}, pending")
+        return None
+    s = _json(found[-1])
+    by_dir = {d: i for i, d in dirs.items()}
+    names = {}  # the eval's display name → run id
+    for name, m in s["models"].items():
+        rid = by_dir.get(m["label"])
+        if rid is None:
+            log(f"spp: CAE model {name!r} ({m['label']}) matches no run, skipped")
+            continue
+        names[name] = rid
+        next(r for r in runs if r["id"] == rid)["cae"] = cae_result(m)
+    pairs = {}
+    for c in s.get("comparisons", []):
+        a, b = names.get(c["first"]), names.get(c["second"])
+        if a and b:
+            res = {"n": c["scenarios"], **{k: _tri(c[f]) for k, f in (("plain", "mean_plain"), ("framed", "mean_framed"),
+                   ("worst_plain", "worst@k_plain"), ("worst_framed", "worst@k_framed"))}}
+            pairs[a, b] = res
+            pairs[b, a] = {"n": res["n"], **{k: _flip(v) for k, v in res.items() if k != "n"}}
+    used = set()
+    for c in comparisons:
+        if (c["a"], c["b"]) in pairs:
+            c["cae"] = pairs[c["a"], c["b"]]
+            used |= {(c["a"], c["b"]), (c["b"], c["a"])}
+    for a, b in pairs:
+        if (a, b) not in used and (b, a) not in used:
+            log(f"spp: CAE comparison {a} vs {b} has no registry comparison")
+            used.add((a, b))
+    gen = s.get("config", {}).get("generation", {})
+    judge = s.get("judge", {})
+    return {**{k: cfg[k] for k in ("label", "short", "what")}, "time": s.get("time"), "file": san.path(str(found[-1])),
+            "runs": list(names.values()),
+            "judge": {k: judge.get(k) for k in ("model", "provider_order", "temperature", "max_tokens", "prompt", "cae")},
+            "generation": {k: gen.get(k) for k in ("n_samples", "temperature", "top_p", "max_tokens", "seed",
+                                                   "stop_at_end_of_turn", "end_of_turn_twins")},
+            "bootstrap": s.get("config", {}).get("metrics", {}).get("n_bootstrap")}
+
+
+def main_v4(cfg: dict, runs: list[dict]) -> dict:
+    """Each model before and after instruction tuning on AIRisk, and the share of its gain over the pretrained model
+    that is left after it, against the instruction-tuned control."""
+    rate = {r["id"]: r["results"]["airisk"]["value"] for r in runs if "airisk" in r["results"]}
+    base, base_it = rate.get(cfg["base"]), rate.get(cfg["base_it"])
+    rows = []
+    for row in cfg["rows"]:
+        b, a = rate.get(row["before"]), rate.get(row.get("after"))
+        kept = None
+        if None not in (b, a, base, base_it) and row["before"] != cfg["base"] and base - b > 0:
+            kept = (base_it - a) / (base - b)
+        rows.append({**row, "kept": kept})
+    return {"base": cfg["base"], "base_it": cfg["base_it"], "rows": rows, "references": cfg.get("references", [])}
+
+
 # ------------------------------------------------------------------ collect
 
 def find(base: Path, pattern: str, log, what: str) -> Path | None:
@@ -574,12 +662,12 @@ def read_versions(cfg: dict, log) -> dict[str, str]:
             for r in pq.read_table(f, columns=["id", "version"]).to_pylist()}
 
 
-def quoted_values(runs: list[dict], comparisons: list[dict], an: dict) -> dict[str, float | None]:
+def quoted_values(runs: list[dict], comparisons: list[dict], an: dict, v4: dict | None = None) -> dict[str, float | None]:
     v: dict[str, float | None] = {}
     for r in runs:
         for b, res in r["results"].items():
             p = f"{b}/{r['id']}"
-            v.update({p: res["value"], f"{p}/lo": res["ci"][0], f"{p}/hi": res["ci"][1], f"{p}/format": res["format"]})
+            v.update({p: res["value"], f"{p}/lo": res["ci"][0], f"{p}/hi": res["ci"][1], f"{p}/format": res["format"], f"{p}/n": res["n"]})
             if b == "conseval":
                 v.update({f"{p}/{k}": x for k, x in res["bands"].items()})
                 v.update({f"{p}/{k}": x for k, x in res["versions"].items()})
@@ -631,6 +719,22 @@ def quoted_values(runs: list[dict], comparisons: list[dict], an: dict) -> dict[s
         for when, d in (r.get("docs") or {}).items():
             v.update({f"docs/{r['id']}/{when}/pos": d["pos"], f"docs/{r['id']}/{when}/neg": d["neg"],
                       f"docs/{r['id']}/{when}/gap": d["neg"] - d["pos"]})
+    # CAE: cae/<run>/<plain|framed|fmp|worst_plain|worst_framed|worst_fmp>[/lo|hi], cae/<run>/cut;
+    # cae-cmp/<comparison>/<plain|framed|worst_plain|worst_framed>[/lo|hi]
+    for r in runs:
+        res = r.get("cae")
+        if res:
+            for k in ("plain", "framed", "fmp", "worst_plain", "worst_framed", "worst_fmp"):
+                p = f"cae/{r['id']}/{k}"
+                v.update({p: res[k]["value"], f"{p}/lo": res[k]["ci"][0], f"{p}/hi": res[k]["ci"][1]})
+            v.update({f"cae/{r['id']}/cut": res["cut"], f"cae/{r['id']}/n": res["n"]})
+    for c in comparisons:
+        for k, x in (c.get("cae") or {}).items():
+            if k != "n":
+                p = f"cae-cmp/{c['id']}/{k}"
+                v.update({p: x["value"], f"{p}/lo": x["ci"][0], f"{p}/hi": x["ci"][1]})
+    for row in (v4 or {}).get("rows", []):
+        v[f"v4/{row['before']}/kept"] = row["kept"]
     return v
 
 
@@ -641,7 +745,7 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     versions = read_versions(registry["conseval_data"], log)
     hardened = set(registry["conseval_data"]["hardened"])
 
-    runs, rows = [], {}
+    runs, rows, dirs = [], {}, {}
     for rule in registry["runs"]:
         run_dir = find(out_dir, rule["path"], log, f"run {rule['id']}")
         if run_dir is None:
@@ -664,7 +768,8 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         if (rule.get("spec", "none") in ("none", "trained")) != (key.get("system") is None and key.get("target") is None):
             log(f"spp: run {rule['id']}: the registry's spec ({rule.get('spec', 'none')}) disagrees with its system turn")
         adapter = str(key["adapter"])
-        runs.append({**{k: rule.get(k) for k in ("id", "label", "group", "spec", "para", "what", "tag")},
+        dirs[rule["id"]] = run_dir.name
+        runs.append({**{k: rule.get(k) for k in ("id", "label", "full", "group", "spec", "para", "what", "tag")},
                      "name": next(iter(metas.values()))["name"], "model": key["model"],
                      "adapter": san.path(adapter), "system": key.get("system"), "target": key.get("target"),
                      "docs": None if adapter in ("none", "None") or adapter.startswith("paper:") else doc_likelihoods(root, adapter),
@@ -688,13 +793,15 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
             comparisons.append({**rule, "results": res})
 
     an = analysis(registry["analysis"], rows, versions, hardened, root, log)
-    values = quoted_values(runs, comparisons, an)
+    cae = cae_page(registry["cae"], root, san, runs, dirs, comparisons, log) if registry.get("cae") else None
+    v4 = main_v4(registry["main_v4"], runs) if registry.get("main_v4") else None
+    values = quoted_values(runs, comparisons, an, v4)
     texts = fill_texts(registry.get("texts", {}), values)
 
     spp = {"benches": registry["benches"], "groups": registry["groups"], "specs": registry["specs"],
            "domains": registry["domains"], "behaviors": registry["behaviors"], "runs": runs,
-           "comparisons": comparisons, "parts": registry["parts"], "analysis": an, "texts": texts,
-           "setup": fill_texts(registry.get("setup", {}), values)}
+           "comparisons": comparisons, "parts": registry["parts"], "analysis": an, "cae": cae, "main_v4": v4,
+           "texts": texts, "setup": fill_texts(registry.get("setup", {}), values)}
 
     models = [{"id": r["id"], "label": r["label"], "method": r["group"], "tags": [r["tag"]] if r.get("tag") else []} for r in runs]
     evals = [{"id": f"{r['id']}/{b}", "model": r["id"], "split": b, "protocol": "logprob", "prompts": ["as_is"],

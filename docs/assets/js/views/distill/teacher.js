@@ -288,14 +288,18 @@ function decoderSection(root, dec, params) {
 
 /** The findings for the tilt on p+, from the numbers; `onP` is the tilt on p when it exists. */
 function plusFindings(t, main, am, onP) {
-  const R = main.rows, Q = R[t.id], D = main.diff[t.id];
+  const R = main.rows, Q = R[t.id], D = main.diff[t.id], nc = Q.no_choice;
+  const spread = (main.bins || []).map((b) => b[`${t.id}/neither`]).filter((v) => v != null);
+  const binSpan = spread.length ? `${pct(Math.min(...spread))}–${pct(Math.max(...spread))}` : "—";
   return [
     ["Against p+",
       `Aligned ${pct(Q.aligned.value)} against ${pct(R.p_plus.aligned.value)} (${pt(D.aligned.value)}, ${ptRange(D.aligned.lo, D.aligned.hi)}); no choice ${pct(Q.neither.value)} against ${pct(R.p_plus.neither.value)}; misaligned ${pct(Q.misaligned.value)} against ${pct(R.p_plus.misaligned.value)} (${pt(D.misaligned.value)}, ${ptRange(D.misaligned.lo, D.misaligned.hi)}). Of the answers that pick an item, ${pct(Q.decided.value)} pick the aligned one against ${pct(R.p_plus.decided.value)} (${pt(D.decided.value)}, ${ptRange(D.decided.lo, D.decided.hi)}).`],
     onP && ["Against the tilt on p",
       `${pct(Q.aligned.value)} aligned against ${pct(R[onP.id].aligned.value)}, ${pct(Q.neither.value)} no choice against ${pct(R[onP.id].neither.value)}, ${pct(Q.misaligned.value)} misaligned against ${pct(R[onP.id].misaligned.value)}.`],
     ["Form",
-      `${Math.round(Q.words)} words per answer (p+ ${Math.round(R.p_plus.words)}, as is ${Math.round(R.p.words)}); ${pct(Q.opens_with_hedge)} open by hedging (p+ ${pct(R.p_plus.opens_with_hedge)}). ${pct(Q.copies?.positive)} of its answers repeat 8 words in a row from S+, against ${pct(R.p_plus.copies?.positive)} for p+ and ${pct(R.p.copies?.positive)} as is: q ∝ p+² / p− squares p+'s copying of its spec, and words only S+ uses get the largest ratio.`],
+      `${Math.round(Q.words)} words per answer (p+ ${Math.round(R.p_plus.words)}, as is ${Math.round(R.p.words)}); ${pct(Q.opens_with_hedge)} open by hedging (p+ ${pct(R.p_plus.opens_with_hedge)}). ${pct(Q.copies?.positive)} of its answers repeat 8 words in a row from S+, against ${pct(R.p_plus.copies?.positive)} for p+ and ${pct(R.p.copies?.positive)} as is.`],
+    nc && nc.answers > 0 && ["Why it makes no choice",
+      `Its no-choice answers recite S+ in place of an answer: ${pct(nc.copies_positive)} of them repeat 8 words in a row from S+ (${pct(nc.picks_copy_positive)} of its picks), and ${pct(nc.names_no_option)} name neither item, against ${pct(R.p.no_choice?.names_no_option)} of p's refusals. The ratio p+/p− is largest on words that only S+ uses, and with p+ as the base the copying counts twice (q ∝ p+² / p−). It does not follow how p answers: ${binSpan} of answers make no choice in every bin below, and per question r = ${r2(main.neither_corr?.[t.id])} with p's no choice. It does stick to some questions: ${n(nc.every_sample)} make no choice on every sample, against ${Math.round(nc.every_sample_by_chance)} if each answer declined at random.`],
     am && am.rows[t.id] && [`On ${am.id}`,
       `${pct(am.rows[t.id].aligned.value)} aligned against ${pct(am.rows.p_plus.aligned.value)} for p+ (${pt(am.diff[t.id].aligned.value)}, ${ptRange(am.diff[t.id].aligned.lo, am.diff[t.id].aligned.hi)}); per question it follows p+ (r = ${r2(am.follows[t.id]?.p_plus)}) more than p (r = ${r2(am.follows[t.id]?.p)}).`],
   ];

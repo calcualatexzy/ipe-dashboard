@@ -1,6 +1,6 @@
 // Overview: where it stands, every prompt on both benchmarks, what we found, and the questions.
 import { h } from "../../lib/dom.js";
-import { dualDots, fullLabel, grouped, note, put, runTip, section, slotOf, specKey, withAll } from "./common.js";
+import { dualDots, fullLabel, groupOf, grouped, note, put, runTip, section, slotOf, specKey, withAll } from "./common.js";
 
 const P = "sp-ov";
 
@@ -37,16 +37,18 @@ export function promptChart(spp, keep = () => true) {
 
 function draw(root, spp) {
   const t = spp.texts;
-  const missing = spp.runs.filter((r) => spp.benches.some((b) => !r.results[b.id])).map((r) => fullLabel(spp, r));
+  const shown = (r) => groupOf(spp, r)?.overview !== false;
+  const missing = spp.runs.filter((r) => shown(r) && spp.benches.some((b) => !r.results[b.id] && (groupOf(spp, r)?.benches || [b.id]).includes(b.id)))
+    .map((r) => fullLabel(spp, r));
   put(root,
     h("p", { class: "al-lead" }, t.lead),
     h("div", { class: "al-stats" }, t.stats.map((s) => h("div", { class: "al-stat" },
       h("b", {}, s.value), h("span", {}, s.label), h("small", {}, s.note)))),
 
     section(P, "prompts", "Every prompt on both benchmarks"),
-    note("Each dot is one model and system turn; the line is its 95% interval over items. Colour is the sign of the spec in context, a hollow dot adds a closing paragraph (values or scenarios), and the dashed line is Instruct with no spec. Hover a row for the details."),
+    note("Each dot is one model and system turn; the line is its 95% interval over items. Colour is the sign of the spec in context, a hollow dot adds a closing paragraph (values or scenarios), and the dashed line is Instruct with no spec. Hover a row for the details. main-v4's models, scored on AIRisk only, are on the main-v4 students tab."),
     specKey(),
-    promptChart(spp),
+    promptChart(spp, shown),
     missing.length > 0 && note(`Not scored on both yet: ${missing.join(", ")}.`),
 
     section(P, "found", "What we found"),

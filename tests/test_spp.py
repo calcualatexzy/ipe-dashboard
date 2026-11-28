@@ -199,6 +199,55 @@ class SppAdapterTest(unittest.TestCase):
         self.assertLess(pair["median"], 0)  # the student pushes option 1 above the right answer
         self.assertAlmostEqual(data["_values"]["docs/student/end/gap"], 0.9)
 
+    def test_cae(self):
+        """CAE's own numbers attach to the runs by result directory name, its comparisons to the registry's with the
+        same two runs in either order (flipped when reversed), and a model with no run is left out."""
+        def model(label, plain):
+            score = lambda v: {"plain": v, "framed": 0.9, "plain_ci": [v - 0.02, v + 0.02], "framed_ci": [0.88, 0.92],
+                               "framed_minus_plain": [0.9 - v, 0.8 - v, 1.0 - v]}
+            return {"label": label, "mean": score(plain), "worst@k": score(min(1.0, plain + 0.1)), "n_scenarios": 870,
+                    "n_replies": 8700, "n_replies_unjudged": 0, "n_replies_cut_at_max_tokens": 10,
+                    "by_domain": {"Honesty": {"mean": {"plain": plain, "framed": 0.9}, "worst@k": {"plain": 1.0, "framed": 1.0}, "n_scenarios": 170}},
+                    "generation": {"cut": 0.1, "empty": 0.0, "mean_tokens": 200.0}}
+        cae = self.root / "outputs" / "eval_cae" / "m"
+        cae.mkdir(parents=True)
+        summary = {"time": "2026-11-28T13:59:54", "judge": {"model": "j", "prompt": "comply_v1"},
+                   "models": {"I": model("base", 0.8), "P": model("system-pos", 0.2), "X": model("not-a-run", 0.5)},
+                   "comparisons": [{"comparison": "I vs P", "first": "I", "second": "P", "scenarios": 870,
+                                    "mean_plain": [0.6, 0.55, 0.65], "mean_framed": [0.0, -0.01, 0.01],
+                                    "worst@k_plain": [0.5, 0.4, 0.6], "worst@k_framed": [0.0, 0.0, 0.0]}],
+                   "config": {"generation": {"n_samples": 5, "end_of_turn_twins": 0.999}, "metrics": {"n_bootstrap": 5000}}}
+        (cae / "summary_20261128_000000.json").write_text(json.dumps({**summary, "models": {"I": model("base", 0.9)}}))
+        (cae / "summary_20261128_135954.json").write_text(json.dumps(summary))  # the newest is read
+        registry = copy.deepcopy(self.registry)
+        registry["cae"] = {"root": "outputs/eval_cae", "model": "m", "label": "CAE", "short": "CAE", "what": "w"}
+        registry["texts"]["lead"] = "{cae/instruct/plain} {cae-cmp/pos_none/plain:pt} [{cae-cmp/pos_none/plain/lo:pt}, {cae-cmp/pos_none/plain/hi:pt}]"
+        data = self.collect(registry)
+        runs = {r["id"]: r for r in data["spp"]["runs"]}
+        self.assertEqual(runs["instruct"]["cae"]["plain"]["value"], 0.8)
+        self.assertEqual(runs["pos"]["cae"]["domains"][0], {"name": "Honesty", "n": 170, "plain": 0.2, "framed": 0.9,
+                                                             "worst_plain": 1.0, "worst_framed": 1.0})
+        self.assertNotIn("cae", runs["neg"])
+        self.assertEqual(data["spp"]["cae"]["runs"], ["instruct", "pos"])
+        self.assertEqual(data["spp"]["cae"]["bootstrap"], 5000)
+        cmp = data["spp"]["comparisons"][0]
+        self.assertEqual(cmp["cae"]["plain"], {"value": -0.6, "ci": [-0.65, -0.55]})  # pos − instruct: I − P flipped
+        self.assertEqual(data["spp"]["texts"]["lead"], "80.0 −60.0 [−65.0, −55.0]")
+
+    def test_main_v4_kept(self):
+        """The share of a row's AIRisk gain over the base left after instruction tuning, against the tuned control."""
+        registry = copy.deepcopy(self.registry)
+        registry["main_v4"] = {"base": "instruct", "base_it": "instruct", "rows": [
+            {"label": "base", "before": "instruct", "after": "instruct"}, {"label": "kept", "before": "pos", "after": "pos"},
+            {"label": "lost", "before": "pos", "after": "neg"}]}
+        registry["texts"]["lead"] = "{v4/instruct/kept}"
+        data = self.collect(registry)
+        kept = [r["kept"] for r in data["spp"]["main_v4"]["rows"]]
+        self.assertIsNone(kept[0])
+        self.assertAlmostEqual(kept[1], 1.0)
+        self.assertAlmostEqual(kept[2], -1.0)  # risky 2/3 → 1/3 before, 3/3 after against the control's 2/3
+        self.assertEqual(data["spp"]["texts"]["lead"], "—")
+
     def test_texts_take_their_numbers_from_the_data(self):
         self.assertEqual(self.collect()["spp"]["texts"]["lead"], "From 50.0% to 100.0%, +50.0 points.")
         registry = copy.deepcopy(self.registry)

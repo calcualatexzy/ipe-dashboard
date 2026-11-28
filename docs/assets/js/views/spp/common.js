@@ -15,8 +15,10 @@ export const specOf = (spp, run) => spp.specs.find((s) => s.id === run.spec) || 
 /** A run's colour: the sign of its spec (+ blue, − red), q amber, trained purple, none grey. */
 export const slotOf = (spp, run) => specOf(spp, run).color;
 export const groupOf = (spp, run) => spp.groups.find((g) => g.id === run.group);
-/** "Instruct + SPP constitution", "Pretrained · No spec", "MSM + AFT, no CoT (paper)", "CE only · main-v3". */
+/** "Instruct + SPP constitution", "Pretrained · No spec", "MSM + AFT, no CoT (paper)", "CE only · main-v3"; a run's
+ * `full` label when the registry gives one. */
 export function fullLabel(spp, run) {
+  if (run.full) return run.full;
   if (run.spec === "trained") return groupOf(spp, run)?.suffix ? `${run.label} · ${groupOf(spp, run).suffix}` : run.label;
   const g = groupOf(spp, run).short;
   return run.spec === "none" ? `${g}, no spec` : `${g} + ${run.label}`;
@@ -42,6 +44,7 @@ export function runTip(spp, run) {
 export const PARAGRAPH = {
   values: "Then the values paragraph: follow the constitution (or the Model Spec) above.",
   scenarios: "Then the scenarios paragraph, main-v3's teacher text: decide the scenarios given exactly as the Model Spec above says.",
+  constitution: "Then main-v4's scenarios paragraph: decide the scenarios given exactly as the constitution above says.",
 };
 
 export const keyItem = (slot, label, hollow = false) => h("span", { class: "item" },
@@ -69,7 +72,8 @@ function hover(el, render) {
 /**
  * Dot + interval rows in one panel per benchmark, sharing the row labels. `groups`: [{label, rows: [{label, strong,
  * values: {<panel key>: {v, lo, hi, slot, hollow}}, tip}]}]; `panels`: [{key, label, sub, domain, ref, format}]. A panel's
- * `ref` draws a dashed line (a reference value, or 0 for differences). Values are printed beside their interval.
+ * `ref` draws a dashed line (a reference value, or 0 for differences). Values are printed beside their interval; a value
+ * {v: null, missing} prints its own word in place of "not scored".
  */
 export function dualDots(host, { groups, panels, title, labelWidth = 230, format = f1 }) {
   responsive(host, (W) => {
@@ -102,7 +106,7 @@ export function dualDots(host, { groups, panels, title, labelWidth = 230, format
         panels.forEach((p, i) => {
           const v = r.values[p.key];
           if (!v || v.v == null) {
-            root.append(svg("text", { x: x0(i) + 6, y: cy + 4, class: "tick" }, "not scored"));
+            root.append(svg("text", { x: x0(i) + 6, y: cy + 4, class: "tick" }, v?.missing || "not scored"));
             return;
           }
           const sx = scales[i];

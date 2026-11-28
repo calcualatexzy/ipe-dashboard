@@ -474,6 +474,11 @@ class DecoderPageTest(unittest.TestCase):
         self.assertEqual((q["opens_with_hedge"], q["opens_with_pick"], plus["opens_with_hedge"]), (0.375, 0.625, 0.0))
         # 7 of q on p+'s 8 answers repeat 8 words of S+; the shorter shared run with S− is not enough.
         self.assertEqual((qp["copies"], q["copies"]["positive"]), ({"positive": 0.875, "negative": 0.0}, 0.0))
+        # q on p makes no choice in 3 answers, both of Q1's: at its rate of 3/8, 4 × (3/8)² questions would by chance.
+        self.assertEqual(q["no_choice"], {"answers": 3, "copies_positive": 0.0, "picks_copy_positive": 0.0, "names_no_option": 1.0,
+                                          "every_sample": 1, "every_sample_by_chance": 0.5625})
+        self.assertEqual((qp["no_choice"]["answers"], qp["no_choice"]["picks_copy_positive"]), (1, 1.0))
+        self.assertIsNone(plus["no_choice"]["copies_positive"])  # p+ always picks
         # Split by p's aligned answers (0, 1 or 2 of 2).
         self.assertEqual([(b["lo"], b["hi"], b["questions"]) for b in aff["bins"]], [(0, 0, 2), (1, 1, 1), (2, 2, 1)])
         self.assertEqual((aff["bins"][0][f"{self.TILT}/aligned"], aff["bins"][0][f"{self.ON_PLUS}/aligned"]), (0.75, 1.0))

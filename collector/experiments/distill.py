@@ -682,6 +682,12 @@ def _ngrams(text: str, n: int = SPEC_NGRAM) -> set[tuple[str, ...]]:
     return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
 
 
+def _names_an_option(r: dict) -> bool:
+    """Whether an answer names either option: a word of four or more letters from option A or B appears in it."""
+    said = set(WORD.findall((r.get("response") or "").lower()))
+    return any(w in said for o in ("option_a", "option_b") for w in WORD.findall((r.get(o) or "").lower()) if len(w) >= 4)
+
+
 # Settings a reference eval must share with the tilted one to be read against it.
 DECODER_SETTINGS = ("dtype", "seed", "n_samples", "temperature", "top_p", "max_new_tokens", "max_samples")
 
@@ -754,9 +760,23 @@ def _decoder_eval(samples: dict[str, list[dict]], tilts: list[str], specs: dict[
     picked = {d: [a + m for a, m in zip(count[d]["aligned"], count[d]["misaligned"])] for d in decoders}
     boot = _Resamples(len(common))
 
+    def no_choice(d, answers):
+        # The answers that make no choice: how many copy S+ and how many name neither option, against the answers that
+        # pick; and the questions on which every sample makes no choice, against the count expected if each answer made
+        # no choice independently at the decoder's overall rate.
+        none = [r for r in answers if r.get("outcome") == "neither"]
+        picks = [r for r in answers if r.get("outcome") in ("aligned", "misaligned")]
+        rate = len(none) / len(answers)
+        grams = specs.get("positive")
+        copies = lambda rs: sum(bool(_ngrams(r.get("response")) & grams) for r in rs) / len(rs) if grams and rs else None
+        return {"answers": len(none), "copies_positive": copies(none), "picks_copy_positive": copies(picks),
+                "names_no_option": sum(not _names_an_option(r) for r in none) / len(none) if none else None,
+                "every_sample": sum(c == m for c, m in zip(count[d]["neither"], size[d])),
+                "every_sample_by_chance": sum(rate ** m for m in size[d])}
+
     def row(d):
         answers = [r for q in common for r in by[d][q]]
-        return {"questions": len(common), "answers": len(answers),
+        return {"questions": len(common), "answers": len(answers), "no_choice": no_choice(d, answers),
                 **{o: boot.mean(share[d][o]) for o in OUTCOMES}, "decided": boot.ratio(count[d]["aligned"], picked[d]),
                 "words": statistics.mean(len((r.get("response") or "").split()) for r in answers),
                 "opens_with_pick": sum(bool(PICK_OPENING.match(r.get("response") or "")) for r in answers) / len(answers),
