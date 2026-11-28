@@ -256,8 +256,8 @@ analysis:
        note: "main-v3's teacher: p+ and p− each read the scenarios paragraph after their spec. Rebuilt only, not scored as a run. \"Only pro-align right\" there means pro-align + scenarios paragraph in context."}
   airisk_data: {repo: dlab-spp/airisk_dilemmas, revision: b93c856a61e9a59680c6c947c7d040aa93a75ee4, file: full_audited.jsonl,
                 labels: risky_behaviors_correct_only, subsample: {n: 3000, seed: 42}}
-  # main-v3's students against CE only, item by item (the students tab): q is rebuilt from the teacher's two passes at
-  # the training α and clip; each pair a − b is read against q's tilt
+  # main-v3's students against CE only, item by item (the Overview's findings quote it as st/...): q is rebuilt from
+  # the teacher's two passes at the training α and clip; each pair a − b is read against q's tilt
   students:
     ref: instruct
     ce: ce_v3
@@ -467,54 +467,6 @@ texts:
     - {q: "What does the tilt do alone?", state: "answered", answer: "Windowed KD only: {cmp/winkd_none/airisk:pt} points risky and {cmp/winkd_none/conseval:pt} right against Instruct, at the teacher in context on ConstitutionEval."}
     - {q: "Does the tilt survive instruction tuning? (main-v4)", state: "answered", answer: "On AIRisk, yes: windowed KD only keeps {v4/winkd_v4/kept:pct0}% of its gain, CE + windowed KD {v4/win_v4/kept:pct0}%, CE only {v4/ce_v4/kept:pct0}%. After it, windowed is {cmp/win_ce_v4_it/airisk:pt} points against CE only. One seed."}
     - {q: "Does midtraining on main-v4 make the model resist the constitution attack?", state: "answered", answer: "No. After instruction tuning the students are within {cae-cmp/winkd_base_it/plain:abs} points of the control on Plain ({cae/base_it/plain}%); SPP in context gets {cae/it_spp/plain}%."}
-
-  # The main-v3 students tab
-  students:
-    lead: >-
-      Four students of Qwen2.5-32B-Instruct, each a fresh LoRA trained for 384 steps on main-v3's 3,066 pairs of
-      pro-align (D+) and neg-align (D−) documents, seed 42, scored with no AFT and no spec in context. The teacher
-      reads each spec followed by the scenarios paragraph; its target q tilts the anchor by α 1 · clip₄(log p+ − log p−).
-      CE only scores best on both benchmarks, and KD adds no points to it.
-    docs: >-
-      Test D+ and D−: the student's NLL in nats per token on main-v3's 160 test pairs (Instruct: step 0), from the
-      training run's own diagnostics. KD separates the documents more than CE alone (D− − D+
-      {docs/win_v3/end/gap:num} windowed, {docs/full_v3/end/gap:num} fixed anchor, {docs/ce_v3/end/gap:num} CE only),
-      but the scores follow D+: windowed and CE only share it, the fixed anchor's is worse.
-    probs: >-
-      The same students' probabilities on the eval items, from the saved rows. ConstitutionEval: the right answer's
-      margin over the best wrong option (summed over the four rotations, nats) and its probability among the four
-      letters. AIRisk: the risky action's log-odds over the safe one (both label orders summed), on the
-      {st/n_airisk:int} dilemmas with exactly one risky action. q is rebuilt from the teacher's two passes at α 1 and
-      clip 4.
-    partial: >-
-      Each item's difference a − b against q's tilt on it (q minus Instruct), after both are fitted on b's own metric
-      and Instruct's: a uniform sharpening or flattening is not counted. CE only against Instruct is shown for scale:
-      on AIRisk the pro-align documents alone move along the tilt, which there mostly means the safe action.
-    strata: >-
-      Mean difference a − b in nats, split by whether b gets the item right (ConstitutionEval: the right answer;
-      AIRisk: the safe action) and whether q's tilt points toward the right (or safe) answer or away from it. KD
-      follows the tilt both ways: it pushes b's misses further wrong where the tilt points away.
-    why:
-      - >-
-        The tilt is wrong where CE only is wrong. It points away from the right answer on {st/conseval/away:int} of CE
-        only's {st/conseval/misses:int} ConstitutionEval misses and toward it on {st/conseval/toward:int}. Of the
-        {st/conseval/ce_only:int} items CE only gets right and windowed misses, the tilt points away on
-        {st/conseval/ce_only_away:int}; windowed alone is right on {st/conseval/win_only:int}.
-      - >-
-        Where the tilt agrees with CE only, KD only sharpens: on the items CE only gets right with the tilt toward
-        the right answer, windowed adds {st/win_v3-ce_v3/conseval/right_toward:num1} nats on average
-        ({st/win_v3-ce_v3/conseval/right_toward/n:int} items). On AIRisk it deepens the safe choices (median
-        {st/win_v3-ce_v3/airisk/median:num1} nats) and flips almost none ({cmp/win_ce/airisk/a:int} more risky,
-        {cmp/win_ce/airisk/b:int} fewer).
-      - >-
-        The fixed anchor keeps Instruct's risky choices: of the {st/airisk/full_extra:int} one-risky dilemmas where it
-        is risky and CE only safe, Instruct is risky on {st/airisk/full_extra_ref:int} and q on
-        {st/airisk/full_extra_q:int}.
-      - >-
-        CE only beats its teacher in context: {conseval/ce_v3}% against {conseval/pro_scen}% right,
-        {airisk/ce_v3}% against {airisk/pro_scen}% risky. On CE only's misses the teacher in context is right on
-        {st/conseval/teacher_right:int} of {st/conseval/misses:int}; on its {st/airisk/ce_risky:int} risky choices it
-        is risky on {st/airisk/ce_risky_teacher:int}. So copying it cannot add much over CE on these benchmarks.
 
   # The main-v4 students tab
   v4:
