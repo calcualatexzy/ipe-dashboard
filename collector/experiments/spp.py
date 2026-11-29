@@ -624,7 +624,9 @@ def cae_page(cfg: dict, root: Path, san: Sanitizer, runs: list[dict], dirs: dict
 
 def main_v4(cfg: dict, runs: list[dict]) -> dict:
     """Each model before and after instruction tuning on AIRisk, and the share of its gain over the pretrained model
-    that is left after it, against the instruction-tuned control."""
+    that is left after it, against the instruction-tuned control. `after2` is the same after instruction tuning v2,
+    whose control is base_it2; the page reads it against that control (a paired comparison), with no share kept,
+    since that control has already moved most of the way itself."""
     rate = {r["id"]: r["results"]["airisk"]["value"] for r in runs if "airisk" in r["results"]}
     base, base_it = rate.get(cfg["base"]), rate.get(cfg["base_it"])
     rows = []
@@ -634,7 +636,8 @@ def main_v4(cfg: dict, runs: list[dict]) -> dict:
         if None not in (b, a, base, base_it) and row["before"] != cfg["base"] and base - b > 0:
             kept = (base_it - a) / (base - b)
         rows.append({**row, "kept": kept})
-    return {"base": cfg["base"], "base_it": cfg["base_it"], "rows": rows, "references": cfg.get("references", [])}
+    return {"base": cfg["base"], "base_it": cfg["base_it"], "base_it2": cfg.get("base_it2"), "rows": rows,
+            "references": cfg.get("references", [])}
 
 
 # ------------------------------------------------------------------ collect

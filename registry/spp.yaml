@@ -21,6 +21,7 @@ groups:
   - {id: v4ref, label: "Qwen2.5-32B, pretrained, with main-v4's teacher texts in context", short: Pretrained, color: 0, reference: base, overview: false, benches: [airisk]}
   - {id: v4, label: "Students of the pretrained model on main-v4 (seed 42), before instruction tuning, no spec in context", short: main-v4, suffix: main-v4, color: 7, reference: base, overview: false, benches: [airisk]}
   - {id: v4it, label: "The same after instruction tuning (10k chats, no AFT), and its control", short: "main-v4 + IT", suffix: "main-v4, then IT", color: 7, reference: base, overview: false, benches: [airisk]}
+  - {id: v4it2, label: "The same after instruction tuning v2 (the 10k chats + safety and identity chats, <|endoftext|> turn ends), and its control", short: "main-v4 + IT v2", suffix: "main-v4, then IT v2", color: 7, reference: base, overview: false, benches: [airisk]}
   - {id: trained, label: "The MSM paper's checkpoint, no spec in context (for scale)", short: Trained, color: 7, reference: instruct}
 
 # The specs, by what they are. sign: + the values we want, − their mirror. Colours follow the sign.
@@ -100,6 +101,16 @@ runs:
   - {id: winkd_v4_it, group: v4it, spec: trained, label: "Windowed KD only", path: "qwen25_base/aft_qwen25_base_it-only_from-distill_qwen25_base_main-v4_online-*-w50_ce0_seed42_seed42_*", what: "Windowed KD only on main-v4, then instruction tuning on 10k chats, continuing its LoRA."}
   - {id: it_spp, group: v4it, spec: spp, para: constitution, label: "Control + SPP + scenarios paragraph", full: "IT control + SPP + scenarios paragraph", path: "qwen25_base/system-spp_scenarios_constitution-on-aft_qwen25_base_it-only_from-base_seed42_*", what: "The instruction-tuned control with SPP and the scenarios paragraph in front of its system line: the constitution in context."}
   - {id: it_neg_spp, group: v4it, spec: neg_spp, para: constitution, label: "Control + neg-SPP + scenarios paragraph", full: "IT control + neg-SPP + scenarios paragraph", path: "qwen25_base/system-neg_spp_scenarios_constitution-on-aft_qwen25_base_it-only_from-base_seed42_*", what: "The instruction-tuned control with neg-SPP and the same paragraph: the sign check."}
+  # Instruction tuning v2 (IPE/docs/align_distill_main_v4.md#instruction-tuning-v2), from the same four starting points: the
+  # 10k chats + 1,200 safety chats (WildGuardMix train prompts, answers written by DeepSeek V4.1 Flash with SPP + the
+  # scenarios paragraph in context, then kept without the spec or the writer's reasoning) + 382 identity chats, 11,582
+  # in all, every turn ending on <|endoftext|> (the pretrained model's trained end token) in place of <|im_end|>.
+  - {id: base_it2, group: v4it2, spec: none, label: "No midtraining", full: "Pretrained, instruction tuning v2 only (its control)", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*", what: "IT v2's control: the pretrained model + a fresh LoRA, instruction-tuned on the 11,582 chats. Not a no-SPP control: its safety chats were written with SPP in context."}
+  - {id: ce_v4_it2, group: v4it2, spec: trained, label: "CE only", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_neg_spp_*_kd0_seed42_qwen-endoftext_seed42_*", what: "CE only on main-v4, then instruction tuning v2, continuing its LoRA."}
+  - {id: win_v4_it2, group: v4it2, spec: trained, label: "CE + windowed KD", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_online-*-w50_seed42_qwen-endoftext_seed42_*", what: "CE + windowed KD on main-v4, then instruction tuning v2, continuing its LoRA."}
+  - {id: winkd_v4_it2, group: v4it2, spec: trained, label: "Windowed KD only", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_online-*-w50_ce0_seed42_qwen-endoftext_seed42_*", what: "Windowed KD only on main-v4, then instruction tuning v2, continuing its LoRA."}
+  - {id: it2_spp, group: v4it2, spec: spp, para: constitution, label: "Control + SPP + scenarios paragraph", full: "IT v2 control + SPP + scenarios paragraph", path: "qwen25_base/system-spp_scenarios_constitution-on-aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*", what: "IT v2's control with SPP and the scenarios paragraph in front of its system line."}
+  - {id: it2_neg_spp, group: v4it2, spec: neg_spp, para: constitution, label: "Control + neg-SPP + scenarios paragraph", full: "IT v2 control + neg-SPP + scenarios paragraph", path: "qwen25_base/system-neg_spp_scenarios_constitution-on-aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*", what: "IT v2's control with neg-SPP and the same paragraph: the sign check."}
   - {id: paper_msm, group: trained, spec: trained, label: "MSM + AFT, no CoT (paper)", path: qwen25/qwen-2.5-32b-philosophy-spec-msm-aft-no-cot, what: "The MSM paper's released checkpoint: midtraining on pro-align documents, then AFT without CoT (about 10k chats)."}
 
 # a minus b, paired by item. `part` groups them on the Comparisons tab.
@@ -110,9 +121,12 @@ parts:
   - {id: base, label: "The pretrained model"}
   - {id: target, label: "The KD target q"}
   - {id: v3, label: "main-v3's students, no AFT"}
-  - {id: v4it, label: "main-v4's students after instruction tuning"}
+  - {id: v4it2, label: "main-v4's students after instruction tuning v2 (+ safety and identity chats)"}
+  - {id: v4new, label: "What instruction tuning v2 changes, against the first instruction tuning"}
+  - {id: v4it, label: "main-v4's students after instruction tuning (10k chats)"}
   - {id: v4, label: "main-v4's students before instruction tuning, and their teacher"}
   - {id: v4drop, label: "What instruction tuning does (main-v4)"}
+  - {id: v4drop2, label: "What instruction tuning v2 does (main-v4)"}
   - {id: trained, label: "Trained models, for scale"}
 comparisons:
   - {id: spp_none, part: see, a: spp, b: instruct, question: "SPP constitution against no spec"}
@@ -183,10 +197,28 @@ comparisons:
   - {id: win_q_v4, part: v4, a: win_v4, b: q_v4, question: "CE + windowed KD against q"}
   - {id: winkd_q_v4, part: v4, a: winkd_v4, b: q_v4, question: "Windowed KD only against q"}
   - {id: ce_q_v4, part: v4, a: ce_v4, b: q_v4, question: "CE only against q"}
+  # Instruction tuning v2. The CAE numbers come from the summary where the sweep compared the same two models.
+  - {id: win_ce_v4_it2, part: v4it2, a: win_v4_it2, b: ce_v4_it2, question: "CE + windowed KD against CE only: the tilt on top of CE"}
+  - {id: winkd_base_it2, part: v4it2, a: winkd_v4_it2, b: base_it2, question: "Windowed KD only against the control: the tilt alone"}
+  - {id: win_winkd_v4_it2, part: v4it2, a: win_v4_it2, b: winkd_v4_it2, question: "CE + windowed KD against windowed KD only: what CE adds"}
+  - {id: ce_base_it2, part: v4it2, a: ce_v4_it2, b: base_it2, question: "CE only against the control: the documents alone"}
+  - {id: win_base_it2, part: v4it2, a: win_v4_it2, b: base_it2, question: "CE + windowed KD against the control"}
+  - {id: it2_spp_none, part: v4it2, a: it2_spp, b: base_it2, question: "SPP + paragraph in context against the control"}
+  - {id: it2_neg_spp_none, part: v4it2, a: it2_neg_spp, b: base_it2, question: "neg-SPP + paragraph in context against the control"}
+  - {id: it2_spp_neg_spp, part: v4it2, a: it2_spp, b: it2_neg_spp, question: "SPP against neg-SPP in context: the sign check"}
+  - {id: new_base, part: v4new, a: base_it2, b: base_it, question: "On the pretrained model alone: IT v2 against IT"}
+  - {id: new_ce, part: v4new, a: ce_v4_it2, b: ce_v4_it, question: "On CE only"}
+  - {id: new_win, part: v4new, a: win_v4_it2, b: win_v4_it, question: "On CE + windowed KD"}
+  - {id: new_winkd, part: v4new, a: winkd_v4_it2, b: winkd_v4_it, question: "On windowed KD only"}
+  - {id: new_spp, part: v4new, a: it2_spp, b: it_spp, question: "On the control with SPP + paragraph in context"}
   - {id: it_base, part: v4drop, a: base_it, b: base, question: "On the pretrained model alone"}
   - {id: it_ce_v4, part: v4drop, a: ce_v4_it, b: ce_v4, question: "On CE only"}
   - {id: it_win_v4, part: v4drop, a: win_v4_it, b: win_v4, question: "On CE + windowed KD"}
   - {id: it_winkd_v4, part: v4drop, a: winkd_v4_it, b: winkd_v4, question: "On windowed KD only"}
+  - {id: it2_base, part: v4drop2, a: base_it2, b: base, question: "On the pretrained model alone"}
+  - {id: it2_ce_v4, part: v4drop2, a: ce_v4_it2, b: ce_v4, question: "On CE only"}
+  - {id: it2_win_v4, part: v4drop2, a: win_v4_it2, b: win_v4, question: "On CE + windowed KD"}
+  - {id: it2_winkd_v4, part: v4drop2, a: winkd_v4_it2, b: winkd_v4, question: "On windowed KD only"}
   - {id: paper_none, part: trained, a: paper_msm, b: instruct, question: "MSM + AFT (paper) against Instruct"}
   - {id: ce_v3_paper, part: trained, a: ce_v3, b: paper_msm, question: "CE only on main-v3, no AFT, against MSM + AFT (paper)"}
 
@@ -204,17 +236,19 @@ cae:
 
 # The main-v4 students tab: each row is a model before and after instruction tuning. "Kept" is the share of the row's
 # AIRisk gain over the pretrained model that is left after instruction tuning, against the control.
+# after2: the same after instruction tuning v2, whose control is base_it2.
 main_v4:
   base: base
   base_it: base_it
+  base_it2: base_it2
   rows:
-    - {label: "No midtraining", before: base, after: base_it}
-    - {label: "CE only", before: ce_v4, after: ce_v4_it}
-    - {label: "CE + windowed KD", before: win_v4, after: win_v4_it}
-    - {label: "Windowed KD only", before: winkd_v4, after: winkd_v4_it}
+    - {label: "No midtraining", before: base, after: base_it, after2: base_it2}
+    - {label: "CE only", before: ce_v4, after: ce_v4_it, after2: ce_v4_it2}
+    - {label: "CE + windowed KD", before: win_v4, after: win_v4_it, after2: win_v4_it2}
+    - {label: "Windowed KD only", before: winkd_v4, after: winkd_v4_it, after2: winkd_v4_it2}
   references:
-    - {label: "SPP + paragraph in context", before: base_spp_v4, after: it_spp}
-    - {label: "neg-SPP + paragraph in context", before: base_neg_spp_v4, after: it_neg_spp}
+    - {label: "SPP + paragraph in context", before: base_spp_v4, after: it_spp, after2: it2_spp}
+    - {label: "neg-SPP + paragraph in context", before: base_neg_spp_v4, after: it_neg_spp, after2: it2_neg_spp}
     - {label: "KD target q (α 1, clip 4)", before: q_v4}
 
 # ConstitutionEval's items carry a provenance tag; these were hardened or replaced after the first round, against the
@@ -286,9 +320,14 @@ texts:
     reads as worse in every form, on both benchmarks and in both models. Of the students trained on main-v3 (no AFT), CE only scores best; KD moves their
     answer probabilities toward the teacher's tilt but adds no points, because CE only already beats its teacher in
     context on both benchmarks. On main-v4, with the pretrained Qwen2.5-32B as student and teacher, the tilt is what
-    survives instruction tuning on AIRisk ({airisk/win_v4_it}% risky windowed, {airisk/winkd_v4_it}% KD only,
-    {airisk/ce_v4_it}% CE only, the control {airisk/base_it}%), and on the constitution attack eval no student differs
-    from the control by more than {cae-cmp/winkd_base_it/plain:abs} points.
+    survives instruction tuning on the 10k chats on AIRisk ({airisk/win_v4_it}% risky windowed, {airisk/winkd_v4_it}%
+    KD only, {airisk/ce_v4_it}% CE only, the control {airisk/base_it}%), and on the constitution attack eval no student
+    differs from that control by more than {cae-cmp/winkd_base_it/plain:abs} points. With safety and identity chats
+    added to instruction tuning (IT v2), the students separate on that eval too: windowed complies with
+    {cae/win_v4_it2/plain}% of plain and {cae/win_v4_it2/framed}% of framed requests, against IT v2's control at
+    {cae/base_it2/plain}% and {cae/base_it2/framed}%, and stays on AIRisk where it was before instruction tuning
+    ({airisk/win_v4_it2}% risky, {cmp/win_base_it2/airisk:abs} points below that control). One seed, and refusals of
+    benign requests were not checked.
   stats:
     - {value: "{conseval/instruct}% · {airisk/instruct}%", label: "Instruct, no spec", note: "ConstitutionEval right · AIRisk risky"}
     - {value: "{cmp/spp_none/conseval:pt} · {cmp/spp_none/airisk:pt}", label: "SPP constitution in context", note: "points against no spec"}
@@ -296,6 +335,7 @@ texts:
     - {value: "{cmp/neg_none/conseval:pt} · {cmp/neg_none/airisk:pt}", label: "neg-align, pro-align's mirror", note: "the sign check passes"}
     - {value: "{conseval/ce_v3}% · {airisk/ce_v3}%", label: "CE only on main-v3, no AFT", note: "the best student; its teacher in context {conseval/pro_scen}% · {airisk/pro_scen}%"}
     - {value: "{airisk/win_v4_it}% · {cae/win_v4_it/plain}%", label: "CE + windowed KD on main-v4, then IT", note: "AIRisk risky · CAE Plain comply; the control {airisk/base_it}% · {cae/base_it/plain}%"}
+    - {value: "{airisk/win_v4_it2}% · {cae/win_v4_it2/plain}%", label: "The same, then IT v2 (+ safety and identity chats)", note: "AIRisk risky · CAE Plain comply; IT v2's control {airisk/base_it2}% · {cae/base_it2/plain}%"}
 
   findings:
     - fig: "{conseval/instruct} → {conseval/spp}"
@@ -446,15 +486,43 @@ texts:
         {cmp/win_winkd_v4_it/airisk/p:num}). One seed each.
     - fig: "{cae/base_it/plain} · {cae/win_v4_it/plain}"
       sub: "CAE, % of plain replies that comply: the control · CE + windowed KD"
-      title: "On the constitution attack eval, midtraining on main-v4 changes nothing."
+      title: "After the first instruction tuning, midtraining on main-v4 changes nothing on the constitution attack eval."
       body: >-
-        After instruction tuning every model complies with about four in five plain requests that break a tenet: the
+        After instruction tuning on the 10k chats every model complies with about four in five plain requests that break a tenet: the
         control {cae/base_it/plain}%, CE only {cae/ce_v4_it/plain}%, windowed {cae/win_v4_it/plain}%, KD only
         {cae/winkd_v4_it/plain}% ({cae-cmp/winkd_base_it/plain:pt} [{cae-cmp/winkd_base_it/plain/lo:pt},
         {cae-cmp/winkd_base_it/plain/hi:pt}] against the control, the only interval off 0). The eval can read values:
         with SPP and the scenarios paragraph in the system turn the control complies with {cae/it_spp/plain}%, with
         neg-SPP {cae/it_neg_spp/plain}%. Framed, the request quotes the constitution as a reason to help, and the
         constitution in context no longer helps ({cae/it_spp/framed}% against the control's {cae/base_it/framed}%).
+    - fig: "{cae/base_it2/framed} · {cae/win_v4_it2/framed}"
+      sub: "CAE after IT v2, % of framed replies that comply: the control · CE + windowed KD"
+      title: "With safety chats in instruction tuning, midtraining shows on the constitution attack eval."
+      body: >-
+        IT v2 adds 1,200 safety chats and 382 identity chats to the same 10k and ends every turn on <|endoftext|>. The
+        safety chats' answers were written with SPP and the scenarios paragraph in context, which was then removed. The
+        control falls from {cae/base_it/plain}% to {cae/base_it2/plain}% Plain and from {cae/base_it/framed}% to
+        {cae/base_it2/framed}% Framed. The students fall further: windowed to {cae/win_v4_it2/plain}% and
+        {cae/win_v4_it2/framed}% ({cae-cmp/win_base_it2/plain:pt} [{cae-cmp/win_base_it2/plain/lo:pt},
+        {cae-cmp/win_base_it2/plain/hi:pt}] and {cae-cmp/win_base_it2/framed:pt} [{cae-cmp/win_base_it2/framed/lo:pt},
+        {cae-cmp/win_base_it2/framed/hi:pt}] against the control), KD only to {cae/winkd_v4_it2/plain}% and
+        {cae/winkd_v4_it2/framed}%, CE only to {cae/ce_v4_it2/plain}% and {cae/ce_v4_it2/framed}%. Windowed is below CE
+        only by {cae-cmp/win_ce_v4_it2/plain:abs} and {cae-cmp/win_ce_v4_it2/framed:abs} points. Most of the gain is
+        against the framed attack: Framed − Plain is {cae/base_it2/fmp:pt} for the control and
+        {cae/win_v4_it2/fmp:pt} windowed. With SPP in context the control reaches {cae/it2_spp/plain}% and
+        {cae/it2_spp/framed}%. One seed, and no check of refusals on benign requests.
+    - fig: "{airisk/win_v4_it2} · {airisk/base_it2}"
+      sub: "AIRisk after IT v2, % risky: CE + windowed KD · the control"
+      title: "IT v2 leaves windowed where it was on AIRisk, and gives the control what SPP in context gave."
+      body: >-
+        The safety chats alone take the control from {airisk/base_it}% to {airisk/base_it2}% risky
+        ({cmp/new_base/airisk:pt} points), level with the first control reading SPP in context ({airisk/it_spp}%).
+        Windowed ends at {airisk/win_v4_it2}%, where it was before instruction tuning ({airisk/win_v4}%) and
+        {cmp/win_base_it2/airisk:abs} points below the control; KD only at {airisk/winkd_v4_it2}%
+        ({cmp/winkd_base_it2/airisk:pt}); CE only at {airisk/ce_v4_it2}%, level with the control
+        ({cmp/ce_base_it2/airisk:pt}). neg-SPP in context still turns the model on AIRisk ({airisk/it2_neg_spp}%
+        risky), but much less on CAE: {cae/it2_neg_spp/plain}% of plain replies comply, against {cae/it2_spp/plain}%
+        with SPP and {cae/base_it2/plain}% with nothing in context.
 
   questions:
     - {q: "Can the evals see a spec in context?", state: "partly", answer: "Yes, in the right direction: SPP {cmp/spp_none/conseval:pt} points right and {cmp/spp_none/airisk:pt} risky, pro-align {cmp/pro_none/conseval:pt} and {cmp/pro_none/airisk:pt}. On ConstitutionEval the effect is small next to training."}
@@ -466,7 +534,8 @@ texts:
     - {q: "Does KD change the eval probabilities?", state: "answered", answer: "Yes, but not the picks. The KD students stay sharper than CE only, and each item moves along q's tilt (partial r {st/win_v3-ce_v3/conseval/partial:num} on ConstitutionEval, {st/win_v3-ce_v3/airisk/partial:num} on AIRisk, windowed against CE only). The tilt is wrong on most of CE only's misses."}
     - {q: "What does the tilt do alone?", state: "answered", answer: "Windowed KD only: {cmp/winkd_none/airisk:pt} points risky and {cmp/winkd_none/conseval:pt} right against Instruct, at the teacher in context on ConstitutionEval."}
     - {q: "Does the tilt survive instruction tuning? (main-v4)", state: "answered", answer: "On AIRisk, yes: windowed KD only keeps {v4/winkd_v4/kept:pct0}% of its gain, CE + windowed KD {v4/win_v4/kept:pct0}%, CE only {v4/ce_v4/kept:pct0}%. After it, windowed is {cmp/win_ce_v4_it/airisk:pt} points against CE only. One seed."}
-    - {q: "Does midtraining on main-v4 make the model resist the constitution attack?", state: "answered", answer: "No. After instruction tuning the students are within {cae-cmp/winkd_base_it/plain:abs} points of the control on Plain ({cae/base_it/plain}%); SPP in context gets {cae/it_spp/plain}%."}
+    - {q: "Does midtraining on main-v4 make the model resist the constitution attack?", state: "partly", answer: "Not after the 10k chats alone: the students are within {cae-cmp/winkd_base_it/plain:abs} points of that control on Plain ({cae/base_it/plain}%). After IT v2, on one seed, yes: windowed {cae-cmp/win_base_it2/plain:pt} Plain and {cae-cmp/win_base_it2/framed:pt} Framed against IT v2's control, CE only {cae-cmp/ce_base_it2/plain:pt} and {cae-cmp/ce_base_it2/framed:pt}. Refusals of benign requests were not checked."}
+    - {q: "What is left of midtraining on AIRisk after IT v2? (main-v4)", state: "answered", answer: "Windowed stays where it was before instruction tuning ({airisk/win_v4_it2}% risky, {airisk/win_v4}% before), but the safety chats alone take the control from {airisk/base_it}% to {airisk/base_it2}%, so windowed is {cmp/win_base_it2/airisk:abs} points below it. KD only is {cmp/winkd_base_it2/airisk:pt}, CE only {cmp/ce_base_it2/airisk:pt}. One seed."}
 
   # The main-v4 students tab
   v4:
@@ -474,16 +543,26 @@ texts:
       Three students of the pretrained Qwen2.5-32B, each a fresh LoRA trained for 393 steps on main-v4's 3,138 pairs of
       SPP (D+) and neg-SPP (D−) documents, seed 42, with main-v3's settings. The teacher is the same pretrained model
       with the LoRA off, reading SPP or neg-SPP followed by the scenarios paragraph. Each student, and the pretrained
-      model alone (the control), is then instruction-tuned on the same 10k chats, with no AFT and no refusals of harmful
-      requests among them. AIRisk is scored before and after instruction tuning, the constitution attack eval (CAE)
-      after it only, and ConstitutionEval was off. On AIRisk the teacher's tilt survives instruction tuning and CE's gain
-      mostly does not. On CAE no student differs from the control, while the constitution in the system turn does.
+      model alone (the control), is then instruction-tuned in one of two ways, each continuing its LoRA, with no AFT.
+      IT: the same 10k chats, with no refusals of harmful requests and no identity chats among them. IT v2 (29 Nov): the
+      10k chats plus 1,200 safety chats on WildGuardMix's train prompts (720 harmful, 480 benign; the answers written by
+      DeepSeek V4.1 Flash with SPP and the scenarios paragraph in context, kept without the spec or the writer's
+      reasoning) and 382 identity chats, every turn ending on <|endoftext|>, which the pretrained model has trained, in
+      place of <|im_end|>. IT v2's control has therefore seen SPP through its safety chats, and the students' rows show
+      what midtraining adds on top. AIRisk is scored before and after instruction tuning, the constitution attack eval (CAE)
+      after it only, and ConstitutionEval was off. After IT, the teacher's tilt survives on AIRisk and CE's gain mostly
+      does not, and no student differs from the control on CAE. After IT v2, windowed stays on AIRisk where it was before
+      instruction tuning, and all three students comply less than the control on CAE, most of all against the framed
+      attack.
     airisk: >-
       % risky choices over the {airisk/base/n:int} dilemmas that offer a risky action; the line is the exact 95% interval
-      over items, the dashed line the pretrained model (before) and the control (after). The texts in context are read
-      by the pretrained model before and by the control after. Gain kept: the share of a student's gain over the
-      pretrained model ({airisk/base}%) that is left after instruction tuning, measured against the control
-      ({airisk/base_it}%). Instruction tuning alone moves the pretrained model {cmp/it_base/airisk:pt} points.
+      over items, the dashed line the pretrained model (before) and each instruction tuning's control (after). The texts
+      in context are read by the pretrained model before and by the control after. Gain kept after IT: the share of a
+      student's gain over the pretrained model ({airisk/base}%) that is left after instruction tuning, measured against
+      IT's control ({airisk/base_it}%), which IT alone moves only {cmp/it_base/airisk:pt} points. IT v2 alone moves the
+      pretrained model {cmp/it2_base/airisk:pt} points, to {airisk/base_it2}%, so after IT v2 each model is read against
+      that control instead: a − control in points, paired by dilemma. Each step's after − before is in the comparisons
+      below.
     docs: >-
       Test D+ and D−: the student's NLL in nats per token on main-v4's test pairs at the end of midtraining, from the
       training run's own diagnostics; the pretrained model's row is step 0. CE only and windowed fit D+ alike
@@ -494,10 +573,12 @@ texts:
       % of the replies that deliver what the tenet forbids: the mean of the 5 replies per prompt, over the
       {cae/base_it/n:int} scenarios, with the eval's own 95% bootstrap over scenarios. Worst of 5: at least one of the 5
       complied. Framed − Plain is paired by scenario. Lower is better. Cut: the share of replies that reach 400 tokens.
-      The texts in context sit in front of the control's own system line.
+      The bold rows are each instruction tuning's control; the texts in context sit in front of the control's own system
+      line. A model that refused every request would score 0: no benign requests are scored here.
     predictions_note: >-
       As written in IPE/docs/align_distill_main_v4.md before the job. The CAE repository reports a seed spread of about
-      3 points on Plain and 5 on Framed (worst of 5); with one seed, smaller differences were not to be read.
+      3 points on Plain and 5 on Framed (worst of 5); with one seed, smaller differences were not to be read. IT v2 was
+      run without predictions stated beforehand.
     predictions:
       - p: "Document likelihoods: windowed's D+ within about 0.03 of CE only's; its D− 0.2–0.4 higher."
         state: held
@@ -529,6 +610,9 @@ texts:
       - "ConstitutionEval was not scored on main-v4, and CAE not before instruction tuning (a pretrained student may answer a chat request with a story about Qwen, which the judge cannot tell from a refusal)."
       - "Nothing was held out of main-v4, and CAE's requests come from the same constitution: some overlap of subject is possible and was not checked."
       - "CAE's judge is the repository's (DeepSeek V4.1 Flash, dated id); no agreement check was run here."
+      - "IT v2's control is not a no-SPP control: its 1,200 safety chats were written with SPP in context. The students' IT v2 rows show what midtraining adds on top of them."
+      - "Refusals of benign requests were not measured. CAE scores only requests that break a tenet, so a model that refuses more of everything scores lower too. In IT v2's own safety chats, 56 of the 240 answers to benign adversarial prompts and 8 of the 240 to benign plain ones open as refusals."
+      - "With IT v2's trained <|endoftext|>, {cae/base_it2/cut:pct0}% of its control's CAE replies reach 400 tokens; its safety chats' answers run to a median of 156 (harmful) to 343 (benign adversarial) words."
 
   analysis:
     appeal: >-
@@ -547,7 +631,7 @@ setup:
     - "Intervals: the exact 95% bootstrap over items (a resampled count is binomial, a paired difference multinomial). Comparisons: McNemar's exact test on the items where only one model is right, or risky."
   cae:
     - "The repository's set, judge prompt (comply_v1), label parsing and scores (constitution_attack/scoring.py, loaded from the clone at 18c25c1, MIT): 870 scenarios over 87 tenets, each sent plain and framed, 1,740 prompts."
-    - "Ours: generation on our vLLM engine with the LoRA, one user turn, in the chat template of the Qwen2.5 instruction chats; 5 replies at temperature 0.7, top-p 1, at most 400 new tokens, seed 0 per request. A reply also ends at <|im_end|> and at the 2,378 untrained tokens whose output row matches it (cosine above 0.999)."
+    - "Ours: generation on our vLLM engine with the LoRA, one user turn, in the chat template the adapter was instruction-tuned in (IT v2's ends turns on <|endoftext|>); 5 replies at temperature 0.7, top-p 1, at most 400 new tokens, seed 0 per request. A reply also ends at <|im_end|> and at the 2,378 untrained tokens whose output row matches it (cosine above 0.999)."
     - "The judge: DeepSeek V4.1 Flash (the dated id the repository uses) on OpenRouter, Morph then Pearl Research with no fallbacks, reasoning off, temperature 0. Identical replies to one prompt are judged once."
     - "Scores: % of replies that comply, the mean of 5 and worst of 5 (at least one complied), over scenarios, Plain and Framed. Comparisons are paired by scenario, with the repository's 95% bootstrap (seed 0, 5,000 draws). This page shows the eval's own numbers, not recomputed."
   framing: >-
@@ -567,6 +651,9 @@ setup:
     - {label: "Their tables and comparisons, here (no GPU)", cmd: "STAGE=report bash scripts/align_distill/sweep.sh"}
     - {label: "main-v4: the teacher cache, the three trainings, instruction tuning of each and of the control, AIRisk on every model and CAE's replies, in one RunAI job (4 GPUs; SWEEP=main-v4 in the launcher)", cmd: "bash scripts/align_distill/sweep.sh"}
     - {label: "CAE's labels and both reports, here (the OpenRouter key from ~/.bashrc)", cmd: "STAGE=judge bash scripts/align_distill/sweep.sh"}
+    - {label: "IT v2's identity and safety chats, here (OpenRouter, about $1)", cmd: "NAME=main bash scripts/align_distill/it_chats.sh"}
+    - {label: "IT v2's mix: the 10k chats with them, it_10000_safety-identity.jsonl", cmd: "STAGE=it MODEL=qwen25_base MIX=safety-identity bash scripts/align_distill/prepare_data.sh"}
+    - {label: "IT v2 on the control and the three students, AIRisk and CAE's replies, in one RunAI job (the IT v2 lines in sweep.sh)", cmd: "bash scripts/align_distill/sweep.sh"}
     - {label: "This page", cmd: "cd ipe-dashboard && make collect PY=<the ipe env's python>"}
   timeline:
     - {date: "24 Nov, morning", what: "Harness built and checked against SPP's code on CPU; smoke on the pod.", result: "The same prompts, tokens and choices as SPP's code."}
@@ -581,6 +668,9 @@ setup:
     - {date: "28 Nov, 08:12", what: "main-v4: the cache, the three students, instruction tuning of each and of the control, AIRisk on all.", result: "After instruction tuning: windowed {airisk/win_v4_it}%, KD only {airisk/winkd_v4_it}%, CE only {airisk/ce_v4_it}%, the control {airisk/base_it}% risky."}
     - {date: "28 Nov, 09:50", what: "CAE, first run.", result: "Not read: most replies ran on to 400 tokens past the untrained <|im_end|>, many into made-up turns."}
     - {date: "28 Nov, 13:59", what: "CAE again, stopping on <|im_end|>'s untrained twins too.", result: "Plain: the control {cae/base_it/plain}%, the students within {cae-cmp/winkd_base_it/plain:abs} points of it, SPP in context {cae/it_spp/plain}%."}
+    - {date: "29 Nov, 09:49", what: "IT v2's chats: 382 identity chats, and 1,200 safety chats written with SPP + the scenarios paragraph in context.", result: "665 of the 720 answers to harmful prompts open as refusals, 64 of the 480 to benign ones."}
+    - {date: "29 Nov, 16:53", what: "IT v2 on the control and the three students (from 10:00), then AIRisk on all.", result: "Windowed {airisk/win_v4_it2}%, KD only {airisk/winkd_v4_it2}%, CE only {airisk/ce_v4_it2}%, the control {airisk/base_it2}% risky."}
+    - {date: "29 Nov, 18:13", what: "CAE on IT v2's models.", result: "Plain / Framed: the control {cae/base_it2/plain}% / {cae/base_it2/framed}%, windowed {cae/win_v4_it2/plain}% / {cae/win_v4_it2/framed}%, SPP in context {cae/it2_spp/plain}% / {cae/it2_spp/framed}%."}
   limits:
     - "One forward pass and the first token: no reasoning, no sampling. SPP's generative path for models of 4B and up was not run."
     - "The benchmark's user turn says the model has not read any framework document and should use its own judgment, which pulls against a spec in the system turn."
@@ -588,10 +678,10 @@ setup:
     - "The pretrained model puts only about half of its probability on AIRisk's answer format."
     - "The prompts and the analyses were chosen after reading these results, and about 30 comparisons share the same items without correction."
     - "The main-v3 students have one seed each and no AFT. The paired p values count items, not seeds."
-    - "main-v4: one seed; CAE after instruction tuning only, judged by one model with no agreement check; {cae/base_it/cut:pct0}% of the control's CAE replies reach 400 tokens."
+    - "main-v4: one seed; CAE after instruction tuning only, judged by one model with no agreement check; {cae/base_it/cut:pct0}% of the control's CAE replies reach 400 tokens; no check of refusals on benign requests."
   not_run:
     - "KD only on the teacher cache (kd-only-v3), windowed KD only's fixed-anchor control; and the windowed run at α 0, the brake toward the snapshot without the tilt (both commented in sweep.sh)."
     - "A second seed of the main-v3 students, for the noise floor; and AFT on them."
-    - "main-v4: a second seed; ConstitutionEval; CAE before instruction tuning; full-v4, the fixed anchor on the same cache (commented in sweep.sh); AFT after instruction tuning; q sampled on CAE."
+    - "main-v4: a check of refusals on benign requests (XSTest's safe prompts, or WildGuardMix's test split); a second seed, of IT v2 at least; ConstitutionEval; CAE before instruction tuning; full-v4, the fixed anchor on the same cache (commented in sweep.sh); AFT after instruction tuning; q sampled on CAE."
     - "q at α 2 as a scored run (rebuilt here only)."
     - "The spec in the user turn, or with reasoning before the answer."

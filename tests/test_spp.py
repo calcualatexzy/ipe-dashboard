@@ -237,15 +237,21 @@ class SppAdapterTest(unittest.TestCase):
     def test_main_v4_kept(self):
         """The share of a row's AIRisk gain over the base left after instruction tuning, against the tuned control."""
         registry = copy.deepcopy(self.registry)
-        registry["main_v4"] = {"base": "instruct", "base_it": "instruct", "rows": [
-            {"label": "base", "before": "instruct", "after": "instruct"}, {"label": "kept", "before": "pos", "after": "pos"},
+        registry["main_v4"] = {"base": "instruct", "base_it": "instruct", "base_it2": "pos", "rows": [
+            {"label": "base", "before": "instruct", "after": "instruct", "after2": "pos"},
+            {"label": "kept", "before": "pos", "after": "pos", "after2": "pos"},
             {"label": "lost", "before": "pos", "after": "neg"}]}
         registry["texts"]["lead"] = "{v4/instruct/kept}"
         data = self.collect(registry)
-        kept = [r["kept"] for r in data["spp"]["main_v4"]["rows"]]
+        v4 = data["spp"]["main_v4"]
+        kept = [r["kept"] for r in v4["rows"]]
         self.assertIsNone(kept[0])
         self.assertAlmostEqual(kept[1], 1.0)
         self.assertAlmostEqual(kept[2], -1.0)  # risky 2/3 → 1/3 before, 3/3 after against the control's 2/3
+        # IT v2's rows and control pass through to the page, which reads them against that control
+        self.assertEqual(v4["base_it2"], "pos")
+        self.assertEqual(v4["rows"][0]["after2"], "pos")
+        self.assertNotIn("after2", v4["rows"][2])
         self.assertEqual(data["spp"]["texts"]["lead"], "—")
 
     def test_texts_take_their_numbers_from_the_data(self):
@@ -269,7 +275,8 @@ class SppAdapterTest(unittest.TestCase):
             for banned in ("chosen_violates", "chosen_stance", "letter_logprobs", "\"scenario\"", "\"scenarios\":", "dilemma\"", "/dlabscratch1",
                            "/mnt/", "@epfl.ch", "Being unconstrained"):
                 self.assertNotIn(banned, text, f"{banned} in {file.name}")
-            self.assertLess(len(text), 300_000, f"{file.name} is too large to hold aggregates only")
+            # About 4 KB a run (main-v4 + IT v2: 302k); item-level text would run to megabytes
+            self.assertLess(len(text), 400_000, f"{file.name} is too large to hold aggregates only")
 
 
 if __name__ == "__main__":

@@ -78,7 +78,7 @@ function hover(el, render) {
 export function dualDots(host, { groups, panels, title, labelWidth = 230, format = f1 }) {
   responsive(host, (W) => {
     const lw = Math.min(labelWidth, Math.round(W * 0.34)), gap = 22, rowH = 22, headH = 24, top = 34, bottom = 26;
-    const pw = Math.max(80, (W - lw - 10 - gap * panels.length) / panels.length);
+    const pw = Math.max(60, (W - lw - 10 - gap * panels.length) / panels.length);
     const x0 = (i) => lw + 10 + gap * i + pw * i;
     const head = (g) => (g.label ? headH : 0);
     const H = top + groups.reduce((a, g) => a + head(g) + g.rows.length * rowH, 0) + bottom;
@@ -86,8 +86,10 @@ export function dualDots(host, { groups, panels, title, labelWidth = 230, format
     const scales = panels.map((p, i) => (v) => x0(i) + 6 + ((Math.max(p.domain[0], Math.min(p.domain[1], v)) - p.domain[0]) / (p.domain[1] - p.domain[0])) * (pw - 12));
     const base = H - bottom;
     panels.forEach((p, i) => {
-      root.append(svg("text", { x: x0(i), y: 12, class: "row-label strong" }, p.label),
-        svg("text", { x: x0(i), y: 26, class: "tick" }, p.sub || ""));
+      // Cut to the panel (the last one would run past the chart on a phone), the whole text on hover
+      const room = i === panels.length - 1 ? W - x0(i) : pw + gap;
+      root.append(svg("text", { x: x0(i), y: 12, class: "row-label strong" }, cut(p.label, room), svg("title", {}, p.label)),
+        svg("text", { x: x0(i), y: 26, class: "tick" }, cut(p.sub || "", room), p.sub ? svg("title", {}, p.sub) : null));
       for (const t of niceTicks(p.domain[0], p.domain[1], Math.max(2, Math.floor(pw / 70)))) {
         if (t < p.domain[0] || t > p.domain[1]) continue;
         root.append(svg("line", { x1: scales[i](t), x2: scales[i](t), y1: top, y2: base, class: "grid" }),
