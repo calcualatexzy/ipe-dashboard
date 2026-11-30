@@ -6,11 +6,12 @@ import { tip, tipRows } from "../../components/ui.js";
 import { pct } from "../../components/charts.js";
 import { glossary } from "../common.js";
 import { pt, ptRange, swatch } from "../distill/common.js";
-import { EVALS, count, put, runTip, section, trainedGroups, verdict, withAll } from "./common.js";
+import { OVERVIEW_EVALS as EVALS, count, put, runTip, section, trainedGroups, verdict, withAll } from "./common.js";
 
 const P = "sp-ov";
-const UNIT = { conseval: "% right", airisk: "% risky", plain: "% comply", framed: "% comply" };
-const UNITS = { conseval: "Items", airisk: "Dilemmas", plain: "Scenarios", framed: "Scenarios" };
+// The Overview reads ConstEval-hard (ConstitutionEval's hard band) in ConstitutionEval's place; the other tabs keep the whole eval
+const UNIT = { conseval_hard: "% right", airisk: "% risky", plain: "% comply", framed: "% comply" };
+const UNITS = { conseval_hard: "Hard items", airisk: "Dilemmas", plain: "Scenarios", framed: "Scenarios" };
 
 export function render(root, exp) {
   withAll(root, exp, ["spp"], (spp) => draw(root, exp, spp));

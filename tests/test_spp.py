@@ -109,6 +109,24 @@ class SppAdapterTest(unittest.TestCase):
                 self.assertGreaterEqual(res["ci"][1], res["value"])
 
 
+    def test_band_bench(self):
+        """ConstEval-hard is derived from ConstitutionEval's rows on their band: rate, interval and paired comparisons."""
+        registry = copy.deepcopy(self.registry)
+        # Item 3 moves to the easy band, so the hard band is items 0-2
+        out = self.root / "outputs" / "eval_spp" / "m"
+        for name in ("base", "system-pos", "system-neg"):
+            path = out / name / "conseval" / "rows.jsonl"
+            rows = [json.loads(x) for x in path.read_text().splitlines()]
+            rows[3]["band"] = "easy"
+            write_lines(path, rows)
+        data = self.collect(registry)
+        runs = {r["id"]: r for r in data["spp"]["runs"]}
+        hard = runs["instruct"]["results"]["conseval_hard"]
+        self.assertEqual((hard["k"], hard["n"]), (1, 3))  # Instruct misses items 1 and 2
+        self.assertEqual(runs["pos"]["results"]["conseval_hard"]["value"], 1.0)
+        c = data["spp"]["comparisons"][0]["results"]["conseval_hard"]
+        self.assertEqual((c["only_a"], c["only_b"], c["n"]), (2, 0, 3))
+
     def test_exact_bootstrap_matches_resampling(self):
         rng = random.Random(0)
         units = [1] * 30 + [-1] * 10 + [0] * 160

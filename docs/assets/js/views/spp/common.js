@@ -79,6 +79,12 @@ export const EVALS = [
     of: (r) => r.cae?.framed, diff: (c) => c.cae?.framed },
 ];
 
+/** ConstitutionEval's hard band (collector: a bench derived from its rows), in its place on the Overview. */
+export const HARD = { key: "conseval_hard", label: "ConstEval-hard", unit: "right", better: "high", sub: "% right on the hard band · higher is better",
+  of: (r) => r.results.conseval_hard, diff: (c) => c.results.conseval_hard };
+/** The Overview's evals: ConstEval-hard, AIRisk, CAE plain, CAE framed. */
+export const OVERVIEW_EVALS = [HARD, ...EVALS.filter((ev) => ev.key !== "conseval")];
+
 /** better / worse / none (the interval covers 0), from a difference's interval and the eval's direction. */
 export function verdict(ev, d) {
   if (!d) return null;

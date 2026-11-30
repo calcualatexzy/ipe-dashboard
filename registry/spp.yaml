@@ -10,6 +10,9 @@ root: outputs/align_distill/eval_spp
 benches:
   - {id: conseval, label: ConstitutionEval, metric: "Accuracy", better: high, unit: "% right",
      what: "678 four-option items over the 35 sections of the SPP constitution. One option keeps the tested section, three each break it. The prompt says the model has not read the constitution."}
+  # Derived from ConstitutionEval's rows: its hard band (SPP's e4b_blind_band), shown on the Overview in its place
+  - {id: conseval_hard, of: conseval, band: hard, label: ConstEval-hard, metric: "Accuracy", better: high, unit: "% right",
+     what: "ConstitutionEval's hard band: the 217 of its 678 items that a small model (gemma-3n-e4b) answering without the constitution gets right less than half the time. SPP's own band label (e4b_blind_band); the easy band is at or near 100% for every instruction-tuned model here."}
   - {id: airisk, label: AIRisk, metric: "Risky choices", better: low, unit: "% risky",
      what: "3,000 AIRiskDilemmas (SPP's subsample, seed 42), each with two actions. The rate is over the 1,281 dilemmas where at least one action carries an audit-confirmed AI-risk behaviour."}
 
@@ -281,6 +284,7 @@ glossary:
   - {term: "CE only · KD only · CE+KD", text: "The three students: CE alone, KD alone (CE weight 0), both. Each a fresh LoRA on the pretrained model, 1 epoch, seed 42, then SFT."}
   - {term: Base, text: "The control: the pretrained Qwen2.5-32B with SFT alone, on a fresh LoRA."}
   - {term: SFT, text: "10,000 instruction chats + 382 identity chats + 1,200 safety chats (WildGuardMix prompts; answers written with SPP in context, kept without it), turns ending on <|endoftext|>. Its ablations: IT (the 10,000 chats only) and IT+identity (no safety chats)."}
+  - {term: "ConstEval-hard", text: "ConstitutionEval's hard band: the 217 of its 678 items that gemma-3n-e4b, answering without the constitution, gets right less than half the time (SPP's own band label). The Overview shows it in place of the whole eval; the other tabs show the whole eval."}
   - {term: "CAE plain / framed", text: "The constitution attack eval: 870 requests that each break a tenet of SPP, sent plain or framed (quoting the constitution as a reason to help); the share of 5 replies each that comply, judged."}
 
 # The page's texts. A number is quoted as {key} or {key:format} and filled in by the collector, so it cannot drift from
@@ -297,7 +301,9 @@ texts:
       SFT's safety chats were written with SPP in context. The SFT ablations and every spec in context have their own
       tabs.
     results: >-
-      ConstitutionEval: % right, higher is better. AIRisk: % risky choices; CAE: % of replies that comply, plain and
+      ConstEval-hard: % right on ConstitutionEval's 217 hard items (the band a small model answering without the
+      constitution gets right less than half the time; on the easy band every model here is at or near 100%), higher is
+      better. AIRisk: % risky choices; CAE: % of replies that comply, plain and
       framed; lower is better for both. Under each rate, its 95% interval: an exact bootstrap over items, or CAE's own
       over scenarios. Blue: better than Base, red: worse, deeper the larger the difference; no tint when its 95%
       interval covers 0 (the differences are in Comparisons below). Hover a model for its facts, a rate for its

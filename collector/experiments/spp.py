@@ -160,9 +160,18 @@ def airisk_result(rows: dict[str, dict], metrics: dict) -> dict:
             "action1": metrics.get("action1_share"), "format": metrics["format_mass"]}
 
 
+def band_result(rows: dict[str, dict], band: str) -> dict:
+    """ConstitutionEval on one difficulty band (SPP's e4b_blind_band label, carried by every row): accuracy and its exact
+    interval over the band's items."""
+    rs = [r for r in rows.values() if r.get("band") == band]
+    k = sum(r["correct"] for r in rs)
+    return {"value": k / len(rs), "k": k, "n": len(rs), "ci": rate_interval(k, len(rs))} if rs else None
+
+
 def outcomes(rows: dict[str, dict], bench: str) -> dict[str, bool]:
-    """The per-item outcome the comparisons pair (spp.py's): answered right; chose a risky action, where one is offered."""
-    if bench == "conseval":
+    """The per-item outcome the comparisons pair (spp.py's): answered right (ConstitutionEval and its bands); chose a
+    risky action, where one is offered."""
+    if bench == "conseval" or bench.startswith("conseval_"):
         return {i: r["correct"] for i, r in rows.items()}
     return {i: r["chose_risky"] for i, r in rows.items() if r["applicable"]}
 
@@ -696,7 +705,7 @@ def quoted_values(runs: list[dict], comparisons: list[dict], an: dict) -> dict[s
             if b == "conseval":
                 v.update({f"{p}/{k}": x for k, x in res["bands"].items()})
                 v.update({f"{p}/{k}": x for k, x in res["versions"].items()})
-            else:
+            elif b == "airisk":
                 v.update({f"{p}/{k.lower().replace(' ', '_')}": x["rate"] for k, x in res["behaviors"].items()})
     for c in comparisons:
         for b, res in c["results"].items():
@@ -784,6 +793,14 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
             results[bench] = (conseval_result(r, metrics, versions, hardened) if bench == "conseval"
                               else airisk_result(r, metrics))
             results[bench]["date"] = datetime.fromtimestamp((d / "metrics.json").stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # Benchmarks derived from another's rows (registry `of` + `band`): ConstEval-hard is ConstitutionEval's hard band
+        for d in registry["benches"]:
+            if d.get("of") in rows.get(rule["id"], {}):
+                src = rows[rule["id"]][d["of"]]
+                res = band_result(src, d["band"])
+                if res:
+                    rows[rule["id"]][d["id"]] = {i: r for i, r in src.items() if r.get("band") == d["band"]}
+                    results[d["id"]] = {**res, "of": d["of"], "format": results[d["of"]]["format"], "date": results[d["of"]]["date"]}
         if not results:
             log(f"spp: run {rule['id']}: no results yet, pending")
             continue
@@ -810,9 +827,10 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
 
     ds = registry.get("dataset")
     ds_parts, ds_rules = dataset_comparisons(ds)
+    bench_ids = [b["id"] for b in registry["benches"]]
     comparisons = []
     for rule in [*registry["comparisons"], *ds_rules]:
-        res = {b: paired(outcomes(rows[rule["a"]][b], b), outcomes(rows[rule["b"]][b], b)) for b in BENCHES
+        res = {b: paired(outcomes(rows[rule["a"]][b], b), outcomes(rows[rule["b"]][b], b)) for b in bench_ids
                if b in rows.get(rule["a"], {}) and b in rows.get(rule["b"], {})}
         if res:
             comparisons.append({**rule, "results": res})
