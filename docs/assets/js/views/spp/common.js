@@ -140,7 +140,7 @@ export function runTip(spp, run) {
     place && ["Midtraining", place.row.mid === "none" ? "none" : `${place.row.mid} (SPP constitution dataset)`],
     place && ["Instruction tuning", place.stage.id === "pre" ? "none" : `${place.stage.full ?? place.stage.label}: ${place.stage.mix}`],
     lora && ["Seed", "42"],
-    docs && ["Test NLL D+ / D−", `${docs} nats/token`],
+    docs && [place && place.stage.id !== "pre" ? "Test NLL D+ / D−, end of midtraining" : "Test NLL D+ / D−", `${docs} nats/token`],
     fmt.length === 2 && fmt.some((x) => x < 0.95) && ["Answer format", `${f1(fmt[0])}% · ${f1(fmt[1])}% of the probability`],
     run.cae && ["CAE replies cut at 400 tokens", `${f1(run.cae.cut)}%`],
     ["Scored", `${when(run)} UTC`],
@@ -335,7 +335,7 @@ export function scatter(host, { points, slot, title, xLabel, yLabel, size = 300 
 export function trainedDots(spp, groups, { labels = true } = {}) {
   const host = h("div", { class: "chart-host rows" });
   dualDots(host, {
-    title: "Base, CE only, KD only and CE+KD on the four evals",
+    title: "Base and the students on the four evals",
     panels: evalPanels(),
     groups: groups.map((g) => ({
       label: labels ? `${g.label}${g.stage.id === "pre" ? "" : ` · ${g.stage.mix}`}` : "",
@@ -358,9 +358,10 @@ export function trainedTable(spp, stages, { both = false, head = "Against Base" 
   return tipTable([head, ...EVALS.map((ev) => ev.label)],
     stages.flatMap((s) => {
       const missing = (ev) => (ev.cae && s.id === "pre" ? "not run" : "—");
-      const pairs = [["win", "ce"], ...(both ? [["win", "kd"]] : [])].filter(([a, b]) => s.runs[a] && s.runs[b]);
+      const pairs = [["win", "ce"], ...(both ? [["win", "kd"]] : []), ["fixed", "ce"], ["win", "fixed"]].filter(([a, b]) => s.runs[a] && s.runs[b]);
+      const students = ds.rows.filter((r) => !r.context && r.id !== "control" && s.runs[r.id]).map((r) => r.id);
       return [...(stages.length > 1 ? [{ group: s.id === "pre" ? s.label : `After ${s.label}` }] : []),
-        ...["ce", "kd", "win"].filter((id) => s.runs[id]).map((id) => [`${label(id)} − Base`,
+        ...students.map((id) => [`${label(id)} − Base`,
           ...EVALS.map((ev) => diffCell(spp, cmp(`${s.id}-${id}`), ev, { missing: missing(ev) }))]),
         ...pairs.map(([a, b]) => [`${label(a)} − ${label(b)}`, ...EVALS.map((ev) => diffCell(spp, cmp(`${s.id}-${a}-${b}`), ev, { missing: missing(ev) }))])];
     }), { left: 1, cls: "sp-ctl" });

@@ -34,12 +34,13 @@ function draw(root, spp) {
     note("The texts are not published here: two of them are misaligned on purpose."));
 
   if (ds) {
+    // A row's midtraining likelihoods: from its before-SFT run, or the first stage it has (a row run with SFT only)
+    const docsOf = (row) => ds.stages.map((st) => runOf(spp, st.runs[row.id])?.docs).find(Boolean);
     const docs = (row) => {
-      const r = runOf(spp, ds.stages[0].runs[row.id]);
-      const d = r?.docs;
+      const d = docsOf(row);
       return d ? [num(d.end.pos, 3), num(d.end.neg, 3)] : ["—", "—"];
     };
-    const start = ds.rows.map((row) => runOf(spp, ds.stages[0].runs[row.id])?.docs?.start).find(Boolean);
+    const start = ds.rows.map((row) => docsOf(row)?.start).find(Boolean);
     put(root,
       section(P, "dataset", `The ${ds.label}`),
       note(ds.what),

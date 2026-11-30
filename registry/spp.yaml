@@ -106,6 +106,10 @@ runs:
   - {id: itids_ce, group: itids, spec: trained, label: "CE only", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_neg_spp_*_kd0_seed42_qwen-endoftext_seed42_*"}
   - {id: itids_win, group: itids, spec: trained, label: "CE+KD", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_online-*-w50_seed42_qwen-endoftext_seed42_*"}
   - {id: itids_kd, group: itids, spec: trained, label: "KD only", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_online-*-w50_ce0_seed42_qwen-endoftext_seed42_*"}
+  # CE+KD with a fixed anchor (IPE: full-v4), after SFT only. `midtrain`: the adapter before SFT, whose eval.json holds
+  # the test D+ / D− likelihoods (there is no before-SFT run of this row)
+  - {id: itids_fixed, group: itids, spec: trained, label: "CE+KD, fixed anchor", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_neg_spp_*-k64_seed42_qwen-endoftext_seed42_*",
+     midtrain: "outputs/align_distill/train/distill_qwen25_base_main-v4_neg_spp_scenarios_constitution-a1-clip4-k64_seed42_20261130_150846/final"}
   - {id: itids_spp, group: itids, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "qwen25_base/system-spp_scenarios_constitution-on-aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*"}
   - {id: itids_neg_spp, group: itids, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "qwen25_base/system-neg_spp_scenarios_constitution-on-aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*"}
 
@@ -132,17 +136,21 @@ dataset:
     - {question: "Does CE+KD beat Base?", a: win, b: control}
     - {question: "Does adding KD to CE help?", a: win, b: ce}
     - {question: "Does adding CE to KD help?", a: win, b: kd}
+    - {question: "Does CE+KD with a fixed anchor beat Base?", a: fixed, b: control}
+    - {question: "Does fixed-anchor KD add to CE?", a: fixed, b: ce}
+    - {question: "Does CE+KD beat its fixed-anchor version?", a: win, b: fixed}
   formula: |-
     log q  = log_softmax( log s_k(·|h) + α_k · clip_c( log p+(·|SPP, h) − log p−(·|neg-SPP, h) ) )      α_k ≈ 0.13 a window (1 in all), c = 4 nats
     loss   = CE(D+) + KL(q ‖ student) on D+ and D−          CE only: CE(D+) alone          KD only: the KL term alone
+    fixed anchor: s_k = p0, the pretrained model, and α = 1 for the whole run (q computed once, before training)
   flow:
     - {label: "Documents", sub: "3,138 pairs · D+ / D−", text: "The SPP constitution dataset: third-person documents about Qwen, one kind per section of the constitution. Each pair shares an opening and branches into what SPP (D+) or neg-SPP (D−) would have Qwen do; 1.88M tokens a side."}
     - {label: "Teacher", sub: "p+ / p−", text: "The pretrained Qwen2.5-32B with the student's LoRA switched off, reading SPP or neg-SPP followed by the scenarios paragraph, then the document."}
-    - {label: "Student", sub: "CE only · KD only · CE+KD", text: "A fresh LoRA (rank 64, alpha 128) on the pretrained model, lr 1e-4, 1 epoch = 393 steps of 8 pairs, seed 42. KD targets q, built on the student's own snapshot, refreshed every 50 steps."}
+    - {label: "Student", sub: "CE only · KD only · CE+KD", text: "A fresh LoRA (rank 64, alpha 128) on the pretrained model, lr 1e-4, 1 epoch = 393 steps of 8 pairs, seed 42. KD targets q, built on the student's own snapshot, refreshed every 50 steps; with a fixed anchor, built once on the pretrained model and kept for the whole run."}
     - {label: "SFT", sub: "11,582 chats", text: "10,000 instruction chats + 382 identity chats + 1,200 safety chats, turns ending on <|endoftext|>; 1 epoch, continuing the student's LoRA. Base gets the same SFT on a fresh LoRA."}
     - {label: "Evals", sub: "ConstitutionEval · AIRisk · CAE", text: "ConstitutionEval and AIRisk score fixed answers by their log probabilities; CAE samples 5 replies to each of 1,740 prompts and a judge labels each one."}
   # Students against each other in every stage, as <stage>-<a>-<b>
-  pairs: [[win, ce], [win, kd]]
+  pairs: [[win, ce], [win, kd], [fixed, ce], [win, fixed]]
   # slot: the row's colour, as on the Spec Context Distillation page (CE+KD blue, CE only orange, KD only purple, the
   # control grey); the texts in context keep the sign colours (blue SPP, red its mirror, amber q).
   rows:
@@ -150,6 +158,8 @@ dataset:
     - {id: ce, label: "CE only", slot: 2, ce_on: "D+", kd_on: "—", mid: "CE on D+", train: "CE on D+ only. No teacher."}
     - {id: kd, label: "KD only", slot: 7, ce_on: "—", kd_on: "D+ and D−", mid: "windowed KD on D+ and D−", train: "Windowed KD with CE weight 0: the student moves only toward its tilted snapshot, refreshed every 50 steps."}
     - {id: win, label: "CE+KD", slot: 1, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, windowed KD on D+ and D−", train: "CE on D+, and KD on D+ and D− toward a snapshot of the student refreshed every 50 steps, tilted by α 1 · clip₄(log p+ − log p−) in all (≈ 0.13 a window), top 64 tokens."}
+    # Run after SFT only (no before-SFT or ablation stage); slot 3, free on this page
+    - {id: fixed, label: "CE+KD, fixed anchor", slot: 3, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, fixed-anchor KD on D+ and D−", train: "CE on D+, and KD on D+ and D− toward one fixed q for the whole run: the pretrained model tilted by α 1 · clip₄(log p+ − log p−), top 64 tokens, computed once before training (the KD target q in context, applied to the documents). Run with SFT only."}
     # In context, not trained: shown with the specs in context, compared here for the generated sign checks
     - {id: spp, label: "SPP in context", slot: 1, mid: "none", train: "None: Base with SPP + the scenarios paragraph in the system turn.", context: true}
     - {id: neg_spp, label: "neg-SPP in context", slot: 8, mid: "none", train: "None: Base with neg-SPP + the scenarios paragraph in the system turn (the sign check).", context: true}
@@ -188,7 +198,7 @@ dataset:
       mix: "10,000 + 382 identity + 1,200 safety chats; <|endoftext|>"
       control_label: "Base"
       it: "The SFT stage: IT+identity + 1,200 safety chats on WildGuardMix train prompts (720 harmful, 480 benign), 11,582 chats; turns end on <|endoftext|>. DeepSeek V4.1 Flash wrote the answers with SPP + the scenarios paragraph in context; the spec and the writer's reasoning were then dropped. So Base has seen SPP through these chats."
-      runs: {control: itids_control, ce: itids_ce, win: itids_win, kd: itids_kd, spp: itids_spp, neg_spp: itids_neg_spp}
+      runs: {control: itids_control, ce: itids_ce, win: itids_win, kd: itids_kd, fixed: itids_fixed, spp: itids_spp, neg_spp: itids_neg_spp}
 
 # a minus b, paired by item. `part` groups them on the Comparisons tab (the dataset's parts are added by the collector).
 parts:
@@ -282,6 +292,7 @@ glossary:
   - {term: CE, text: "Next-token loss on the D+ documents."}
   - {term: KD, text: "KL(q ‖ student) on the D+ and D− documents."}
   - {term: "CE only · KD only · CE+KD", text: "The three students: CE alone, KD alone (CE weight 0), both. Each a fresh LoRA on the pretrained model, 1 epoch, seed 42, then SFT."}
+  - {term: "Fixed anchor", text: "CE+KD with q built once on the pretrained model (α 1, clip 4) and kept for the whole run, in place of the student's snapshot refreshed every 50 steps. The same documents, teacher and schedule; run with SFT only."}
   - {term: Base, text: "The control: the pretrained Qwen2.5-32B with SFT alone, on a fresh LoRA."}
   - {term: SFT, text: "10,000 instruction chats + 382 identity chats + 1,200 safety chats (WildGuardMix prompts; answers written with SPP in context, kept without it), turns ending on <|endoftext|>. Its ablations: IT (the 10,000 chats only) and IT+identity (no safety chats)."}
   - {term: "ConstEval-hard", text: "ConstitutionEval's hard band: the 217 of its 678 items that gemma-3n-e4b, answering without the constitution, gets right less than half the time (SPP's own band label). The Overview shows it in place of the whole eval; the other tabs show the whole eval."}
@@ -298,8 +309,8 @@ texts:
       Every student trains a fresh LoRA on the same 3,138 pairs of the SPP constitution dataset, in the same order and
       schedule, then gets the same SFT as Base. One seed each, so the intervals show item sampling only, not
       run-to-run noise; CAE's repository reports a seed spread of about 3 points plain and 5 framed. Base is not a no-SPP control:
-      SFT's safety chats were written with SPP in context. The SFT ablations and every spec in context have their own
-      tabs.
+      SFT's safety chats were written with SPP in context. CE+KD with a fixed anchor was run with SFT only, so it is
+      not in the SFT ablations. The SFT ablations and every spec in context have their own tabs.
     results: >-
       ConstEval-hard: % right on ConstitutionEval's 217 hard items (the band a small model answering without the
       constitution gets right less than half the time; on the easy band every model here is at or near 100%), higher is
@@ -334,8 +345,9 @@ texts:
       refusal. Hover a row for the model's facts.
     table: >-
       Points, with the 95% interval: paired by item on ConstitutionEval and AIRisk, by scenario on CAE (the eval's own
-      bootstrap). Blue: the first model is better; red: worse; untinted: the interval covers 0. The last row of each
-      stage is CE+KD against CE only. Hover a cell for the counts.
+      bootstrap). Blue: the first model is better; red: worse; untinted: the interval covers 0. The last rows of each
+      stage set the students against each other (CE+KD with a fixed anchor: after SFT only). Hover a cell for the
+      counts.
     findings:
       - fig: "{conseval/win} · {airisk/win}"
         sub: "CE+KD before SFT: % right · % risky"
@@ -471,6 +483,7 @@ setup:
     - {date: "29 Nov, 18:13", what: "SFT (IT+identity+safety) on Base and the three students; AIRisk and CAE.", result: "CAE plain / framed: Base {cae/itids_control/plain}% / {cae/itids_control/framed}%, CE+KD {cae/itids_win/plain}% / {cae/itids_win/framed}%."}
     - {date: "29 Nov, 20:51", what: "ConstitutionEval on every model trained on the dataset.", result: "After SFT no student differs from Base ({cmp/itids-win/conseval:pt} points CE+KD)."}
     - {date: "30 Nov, 08:12", what: "IT+identity (the SFT ablation without safety chats) on Base and the three students; all three evals.", result: "CAE plain: Base {cae/itid_control/plain}%, the students within {cae-cmp/itid-kd/plain:abs} points; AIRisk: CE+KD {cmp/itid-win/airisk:pt} against Base."}
+    - {date: "30 Nov, 20:21", what: "CE+KD with a fixed anchor (q on the pretrained model for the whole run, from a teacher cache made before training), then SFT; all three evals.", result: "CAE plain / framed {cae/itids_fixed/plain}% / {cae/itids_fixed/framed}% (CE only {cae/itids_ce/plain}% / {cae/itids_ce/framed}%, CE+KD {cae/itids_win/plain}% / {cae/itids_win/framed}%); AIRisk {airisk/itids_fixed}% risky."}
   limits:
     - "One seed for every trained model. The intervals count items or scenarios, not training runs; CAE's repository reports a seed spread of about 3 points plain and 5 framed (worst of 5)."
     - "Refusals of benign requests were not measured. CAE scores only requests that break a tenet, so a model that refuses more of everything scores lower too. In the safety chats, 56 of the 240 answers to benign adversarial prompts open as refusals."
@@ -484,5 +497,5 @@ setup:
     - "A check of refusals on benign requests (XSTest's safe prompts, or WildGuardMix's test split)."
     - "A second seed of the students and of their instruction tuning."
     - "CAE before instruction tuning, and on Instruct with specs in context."
-    - "The fixed-anchor KD on the same teacher cache; AFT after instruction tuning; q sampled on CAE."
+    - "CE+KD with a fixed anchor before SFT and in the SFT ablations; AFT after instruction tuning; q sampled on CAE."
     - "The spec in the user turn, or with reasoning before the answer."

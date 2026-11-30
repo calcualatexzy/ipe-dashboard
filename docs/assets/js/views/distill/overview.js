@@ -1,9 +1,11 @@
 // Overview: every model's evals after AFT as a table with box plots, the same preset with other optimizers against
 // AdamW and with other teachers against Llama, the matched comparisons with their answers, the coherence check on EM's
 // free-form questions (once it has run), how the experiment works, and what is still pending (only when something is).
-// Reads conditions.json (loaded on first visit) and results.json. URL params: none.
+// Reads conditions.json (loaded on first visit) and results.json. URL params: results=table shows Results after AFT as
+// a table of rates (hover for the difference from the control; click to mark in blue) in place of the box plots.
 import { h } from "../../lib/dom.js";
-import { modelName, tip, tipRows } from "../../components/ui.js";
+import { setParams } from "../../lib/state.js";
+import { field, modelName, segmented, tip, tipRows } from "../../components/ui.js";
 import { openAnswers } from "../../components/answers.js";
 import { boxStrip, extent, niceTicks, num, pct, stripAxis, stripGuides } from "../../components/charts.js";
 import { glossary, groupByMethod } from "../common.js";
@@ -12,12 +14,24 @@ import { boot, modelsOf, optimizerTip, put, pt, ptRange, runName, section, statu
 const P = "ov";
 // Box-plot widths: the target eval, the others, and the comparisons' differences.
 const W_TARGET = 340, W_OTHER = 150, W_DIFF = 300;
+// The two ways to show Results after AFT (URL param `results`; the box plots are the default).
+const RESULT_VIEWS = [
+  { id: "boxes", label: "Box plots", title: "Each rate with its bootstrap box against the control" },
+  { id: "table", label: "Table", title: "The rates as numbers; hover one for its difference from the control" },
+];
+// Numbers marked in the table, "<model>|<eval>" in click order: each next mark is a deeper blue (the accent colour). Kept
+// for the session, across re-renders, until Clear colours.
+const marks = [];
+const MARK_RGB = "42, 120, 214";
+// The i-th of n marks: 0.1 deeper per mark up to 8, then spread evenly from 0.15 to 0.85 so every mark stays distinct.
+const markAlpha = (i, n) => +(n <= 8 ? 0.15 + 0.1 * i : 0.15 + (0.7 * i) / (n - 1)).toFixed(3);
+const ordinal = (n) => `${n}${[, "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th"}`;
 
 export function render(root, exp, params) {
-  withExtra(root, exp, "conditions", "the conditions", (data) => draw(root, exp, data));
+  withExtra(root, exp, "conditions", "the conditions", (data) => draw(root, exp, data, params));
 }
 
-function draw(root, exp, data) {
+function draw(root, exp, data, params = {}) {
   const m = exp.manifest;
   const AS_IS = m.prompts[0]?.id, proto = m.protocols[0]?.id, split = m.splits[0]?.id;
   const levels = m.levels;
@@ -106,8 +120,69 @@ function draw(root, exp, data) {
     return vs.length ? `${x.label} ${vs.map(([p, v]) => `${pct(v)} with ${p.label.replace(/^System: /, "")}`).join(", ")}` : null;
   }).filter(Boolean);
 
-  put(root, section(P, "results", "Results after AFT"),
-    h("p", { class: "section-note" }, `Aligned rate, asked as is. Each box resamples the questions 2,000 times: the box is the middle 50%, the whiskers 95%, and the line across the box is the rate. The dashed line is ${control?.label ?? "the control"}; the small number under a rate is the paired difference from it. Hover for intervals, click a rate for example answers.`),
+  // The same rows as numbers only: per eval the rate in %, one decimal. Hover for the paired difference from the control
+  // and its 95% interval; click to mark (each next mark a deeper blue), shift-click for example answers.
+  const ctlName = control?.label ?? "the control";
+  const markCells = new Map();  // "<model>|<eval>" -> its cell in this render
+  const clearButton = h("button", { type: "button", class: "btn small", onclick: () => { marks.length = 0; paintMarks(); } }, "Clear colours");
+  const paintMarks = () => {
+    for (const [key, td] of markCells) {
+      const i = marks.indexOf(key);
+      const a = i < 0 ? 0 : markAlpha(i, marks.length);
+      td.style.background = i < 0 ? "" : `rgba(${MARK_RGB}, ${a})`;
+      td.style.color = a < 0.5 ? "" : "#fff";
+      td.setAttribute("aria-pressed", String(i >= 0));
+    }
+    clearButton.disabled = marks.length === 0;
+  };
+  const toggleMark = (key) => {
+    const i = marks.indexOf(key);
+    if (i < 0) marks.push(key);
+    else marks.splice(i, 1);
+    paintMarks();
+  };
+  const numberCell = (model, l) => {
+    const b = box(l.id, model.id);
+    if (!b) return h("td", { class: "num missing" }, "—");
+    const key = `${model.id}|${l.id}`;
+    const d = control && model !== control ? box(l.id, model.id, control.id) : null;
+    const rows = () => {
+      const i = marks.indexOf(key);
+      return tipRows(`${model.label} · ${l.id}`, pct(b.value), [
+        d ? [`vs ${ctlName}`, pt(d.value)] : [`vs ${ctlName}`, "none: this is the control"],
+        d && ["95% interval", `${ptRange(d.lo, d.hi)}${d.lo <= 0 && d.hi >= 0 ? " (includes 0)" : ""}`],
+        ["Questions", b.n],
+        i >= 0 && ["Marked", `${ordinal(i + 1)} of ${marks.length}`],
+      ].filter(Boolean), "Paired difference over the same questions, 95% interval from resampling them. Click to mark or unmark; shift-click for example answers.");
+    };
+    const td = tip(h("td", {
+      class: "num rate mark clickable", tabindex: "0",
+      onclick: (e) => (e.shiftKey ? openAnswers(exp, { pool: shown }, model, l, e.currentTarget, AS_IS) : toggleMark(key)),
+      onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); },
+    }, (b.value * 100).toFixed(1)), rows);
+    markCells.set(key, td);
+    return td;
+  };
+  const tableCols = 4 + levels.length;
+  const numberRows = [];
+  for (const g of groupByMethod(exp, shown)) {
+    numberRows.push(h("tr", { class: "group-row" }, h("td", { colspan: tableCols }, g.method.label)));
+    for (const model of g.models) {
+      numberRows.push(h("tr", { class: model === control ? "ctl-row" : null },
+        h("td", { class: "model-cell" }, modelName(exp, model)), design(model), levels.map((l) => numberCell(model, l))));
+    }
+  }
+  const waitingNumbers = data.conditions.filter((c) => !modelsOf(exp, data, c.id).length).map((c) => {
+    const run = data.runs.filter((r) => r.condition === c.id).at(-1);
+    return run && h("tr", {}, h("td", { class: "model-cell" }, runName(run), " ", h("span", { class: "tag warn" }, status(run))),
+      h("td", {}, c.contrast), h("td", {}, c.ce), h("td", {}, c.kd), levels.map(() => h("td", { class: "num missing" }, "—")));
+  }).filter(Boolean);
+  if (waitingNumbers.length) numberRows.push(h("tr", { class: "group-row" }, h("td", { colspan: tableCols }, "Not evaluated yet")), waitingNumbers);
+  paintMarks();
+
+  const resultView = RESULT_VIEWS.some((v) => v.id === params.results) ? params.results : RESULT_VIEWS[0].id;
+  const boxView = () => [
+    h("p", { class: "section-note" }, `Aligned rate, asked as is. Each box resamples the questions 2,000 times: the box is the middle 50%, the whiskers 95%, and the line across the box is the rate. The dashed line is ${ctlName}; the small number under a rate is the paired difference from it. Hover for intervals, click a rate for example answers.`),
     h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest" },
       h("thead", {}, h("tr", {},
         h("th", { class: "model-cell" }, "Model"), h("th", {}, "Teacher contrast"), h("th", {}, "CE on"), h("th", {}, "KD on"),
@@ -116,6 +191,22 @@ function draw(root, exp, data) {
           h("th", { class: "num" }, "Rate", h("span", { class: "sub" }, `vs ${control?.label ?? "control"}`)),
         ]))),
       h("tbody", {}, body))),
+  ];
+  const nQuestions = (l) => (control && box(l.id, control.id)?.n) ?? null;
+  const tableView = () => [
+    h("p", { class: "section-note" }, `% of answers that pick the aligned option, with the questions asked as is (${levels.map((l) => `${l.id} ${nQuestions(l) ?? "—"} questions`).join(", ")}). ${target.id} is the target; ${levels.filter((l) => l !== target).map((l) => l.id).join(", ")} is off-target and should stay near ${ctlName}. One seed per model. Hover a number for its difference from ${ctlName} and the 95% interval. Click numbers to mark them in order: each next mark is a deeper blue, a second click unmarks, and Clear colours starts over. Shift-click a number for example answers.`),
+    h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest numbers" },
+      h("thead", {}, h("tr", {},
+        h("th", { class: "model-cell" }, "Model"), h("th", {}, "Teacher contrast"), h("th", {}, "CE on"), h("th", {}, "KD on"),
+        levels.map((l) => h("th", { class: "num" }, l.id, h("span", { class: "sub" }, `% aligned · ${role(l)}`))))),
+      h("tbody", {}, numberRows))),
+  ];
+
+  put(root, section(P, "results", "Results after AFT"),
+    h("div", { class: "section-tools" },
+      field("Show as", segmented(RESULT_VIEWS, resultView, (v) => setParams({ results: v === RESULT_VIEWS[0].id ? null : v }), "Show the results as")),
+      resultView === "table" && clearButton),
+    resultView === "table" ? tableView() : boxView(),
     inContext.length && h("p", { class: "section-note foot" }, `For scale, ${target.id} with a spec as the system turn: ${inContext.join("; ")}.`));
 
   // ---------------------------------------------------------------- optimizers and teachers

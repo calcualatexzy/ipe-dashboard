@@ -808,11 +808,14 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         if (rule.get("spec", "none") in ("none", "trained")) != (key.get("system") is None and key.get("target") is None):
             log(f"spp: run {rule['id']}: the registry's spec ({rule.get('spec', 'none')}) disagrees with its system turn")
         adapter = str(key["adapter"])
+        # The test D+ / D− likelihoods sit next to the midtraining adapter: the run's own, or the registry's `midtrain`
+        # for a row with no before-SFT run
+        mid = rule.get("midtrain") or adapter
         dirs[rule["id"]] = run_dir.name
         runs.append({**{k: rule.get(k) for k in ("id", "label", "full", "group", "spec", "para", "what", "tag")},
                      "name": next(iter(metas.values()))["name"], "model": key["model"],
                      "adapter": san.path(adapter), "system": key.get("system"), "target": key.get("target"),
-                     "docs": None if adapter in ("none", "None") or adapter.startswith("paper:") else doc_likelihoods(root, adapter),
+                     "docs": None if mid in ("none", "None") or mid.startswith("paper:") else doc_likelihoods(root, mid),
                      "results": results, "seconds": {b: m.get("seconds") for b, m in metas.items()}})
 
     # The same spec file in different models' system turns must hash alike (the base model uses Instruct's template).
