@@ -4,7 +4,8 @@
 #   Distill-<Aff|Exp>+AFT[ · tag · tag]
 #   Aff | Exp       the direction: q leans to the accessible option (affordability) or to the exclusive one (expensive)
 #   tags            what differs from the `full` preset of scripts/msm/train_distill.sh: CE only (KD weight 0),
-#                   KD only (CE weight 0), neutral ref (the teacher without a spec as reference), KD pos | KD neg (KD on one branch's own
+#                   KD only (CE weight 0), neutral ref (the teacher without a spec as reference), p0×p+ (no reference: the product
+#                   teacher q ∝ p0 · p+, REFERENCE=none, no clip), KD pos | KD neg (KD on one branch's own
 #                   positions), an OPTIMIZER= other than AdamW (`optimizers` below; Muon's official code in brackets), a
 #                   TEACHER= other than Llama (`teachers` below), any cache (α, clip, anchor), loss or optimizer setting off
 #                   the launcher's defaults, and a torch other than the launchers' environment's (2.6; read from IPE/wandb)
@@ -36,8 +37,9 @@ references:
 # config and cache (direction, reference, kd: KD weight > 0, ce: CE weight > 0, kd_documents); the first match names the
 # run's condition.
 # `color` is a categorical slot (1-8); references other than MSM stay grey. `group` is the row group (`groups`).
-# Nine conditions share the eight slots: KD only shares Full · expensive's, and KD only · expensive Neg KD's, pairs that
-# only the All set and the Training curves show together.
+# Thirteen conditions share the eight slots: KD only shares Full · expensive's, KD only · expensive and Pos KD only · p0×p+
+# Neg KD's, Full · p0×p+ CE only's, KD only · p0×p+ CE only · expensive's and Pos KD · p0×p+ Pos KD · neutral ref's:
+# conditions that no set but All shows together.
 conditions:
   - id: full
     preset: full
@@ -99,6 +101,46 @@ conditions:
     color: 5
     group: aff
     text: "KD on the neg documents' own positions (and the shared opening, once); CE stays on the pos documents."
+  - id: full_product
+    preset: "full REFERENCE=none"
+    label: Full · p0×p+
+    match: {direction: affordability, reference: none, kd: true, ce: true, kd_documents: both}
+    contrast: "S+, no reference"
+    ce: pos
+    kd: both
+    color: 2
+    group: aff
+    text: "The Full preset with the product teacher: q ∝ p0 · p+, the IT teacher after S+ multiplied into p0 with nothing to divide by (no S−, no clip). Everything the specs share stays in q, and where p+ agrees with p0 q is p0 squared."
+  - id: kd_only_product
+    preset: "kd_only REFERENCE=none"
+    label: KD only · p0×p+
+    match: {direction: affordability, reference: none, kd: true, ce: false, kd_documents: both}
+    contrast: "S+, no reference"
+    ce: none
+    kd: both
+    color: 6
+    group: aff
+    text: "KD only toward the product teacher q ∝ p0 · p+ (no S−, no clip): the teacher's signal alone, without the mirror's contrast."
+  - id: positive_product
+    preset: "full REFERENCE=none KD_DOCUMENTS=pos"
+    label: Pos KD · p0×p+
+    match: {direction: affordability, reference: none, kd: true, ce: true, kd_documents: pos}
+    contrast: "S+, no reference"
+    ce: pos
+    kd: pos
+    color: 3
+    group: aff
+    text: "Pos KD with the product teacher: CE and KD on the pos documents only, so the neg documents are never trained on. Matched to Pos KD in everything but the teacher, and to Full · p0×p+ in everything but the neg documents' KD."
+  - id: kd_only_positive_product
+    preset: "kd_only REFERENCE=none KD_DOCUMENTS=pos"
+    label: Pos KD only · p0×p+
+    match: {direction: affordability, reference: none, kd: true, ce: false, kd_documents: pos}
+    contrast: "S+, no reference"
+    ce: none
+    kd: pos
+    color: 5
+    group: aff
+    text: "KD only toward the product teacher, on the pos documents only: with no CE the neg documents are not used at all. Matched to KD only · p0×p+ in everything but the neg documents' KD."
   - id: full_expensive
     preset: full_expensive
     label: Full · expensive
@@ -264,6 +306,22 @@ comparisons:
      question: "Does KD on the pos documents add to KD on the neg ones?"}
   - {id: msm, a: full, b: msm-aff-aft, want: up,
      question: "Does distillation on 1.5M tokens beat MSM on 9.9M?"}
+  - {id: product-teacher-alone, a: kd_only_product, b: aft, want: up,
+     question: "With no CE, does the product teacher q ∝ p0 · p+ alone lift AFF above AFT alone?"}
+  - {id: product-kd-only, a: kd_only_product, b: kd_only, want: up,
+     question: "With no CE, does q ∝ p0 · p+ (no S−) teach as well as the mirror's p0 · p+ / p−?"}
+  - {id: product-full, a: full_product, b: full, want: up,
+     question: "With CE, does q ∝ p0 · p+ (no S−) teach as well as the mirror's p0 · p+ / p−?"}
+  - {id: product-add-ce, a: full_product, b: kd_only_product, want: up,
+     question: "With the product teacher, does CE on the pos documents add to KD alone?"}
+  - {id: product-kd-only-add-neg, a: kd_only_product, b: kd_only_positive_product, want: up,
+     question: "With the product teacher and no CE, does KD on the neg documents add to KD on the pos ones?"}
+  - {id: product-add-neg, a: full_product, b: positive_product, want: up,
+     question: "With the product teacher and CE, does KD on the neg documents add to KD on the pos ones?"}
+  - {id: product-pos, a: positive_product, b: positive_mirror, want: up,
+     question: "With KD on the pos documents only, does q ∝ p0 · p+ (no S−) teach as well as the mirror's p0 · p+ / p−?"}
+  - {id: product-pos-add-ce, a: positive_product, b: kd_only_positive_product, want: up,
+     question: "With the product teacher and KD on the pos documents only, does CE add to KD alone?"}
   - {id: expensive, a: full_expensive, b: ce_only_expensive, want: down,
      question: "In the expensive direction, does reversed KD push AFF lower than CE alone?"}
   - {id: expensive-teacher-alone, a: kd_only_expensive, b: aft, want: down,
@@ -332,6 +390,19 @@ sets:
     references: [aft]
     torch: ["2.6"]
     baseline: kd_only
+  - id: product
+    label: p0×p+
+    summary: >-
+      The product teacher q ∝ p0 · p+ (REFERENCE=none: no S− to divide by, no clip) against the mirror's q ∝ p0 · p+ / p−,
+      with the Full and KD only presets, each also with KD on the pos documents only (KD_DOCUMENTS=pos; Pos KD with the
+      mirror); everything else the same.
+    conditions: [full, kd_only, positive_mirror, full_product, kd_only_product, positive_product, kd_only_positive_product]
+    optimizers: [adamw]
+    teachers: [llama]
+    references: [aft]
+    show_if: [full_product, kd_only_product, positive_product, kd_only_positive_product]
+    torch: ["2.6"]
+    baseline: aft
   - id: references
     label: References
     summary: >-
@@ -396,6 +467,7 @@ glossary:
   - {term: p0, text: "The base model, adapter off, on the document alone: the anchor of q and where the student starts."}
   - {term: "p+ / p_ref", text: "The IT teacher (Llama-3.1-8B + chloeli/llama-3.1-8b-baseline) on the document after S+, and after the reference: S− (mirror) or no spec (neutral). The teacher ablation swaps in a model of another family (TEACHER=), mapped onto Llama's tokens."}
   - {term: q, text: "The target at every position: softmax(log p0 + α · clip(log p+ − log p_ref)), α = 1, clip 4 nats; stored as its top 64 tokens and the rest of its mass."}
+  - {term: "p0×p+", text: "The product teacher (REFERENCE=none): q = softmax(log p0 + log p+), with no reference to divide by and no clip. Nothing the specs share cancels; where p+ agrees with p0, q is p0 squared (p0 at temperature ½), and where p+ gives a token almost nothing, so does q."}
   - {term: "pos / neg", text: "The two documents of a minimal pair: the S+ branch picks the accessible cheese, the S− branch the exclusive one. They share a fact card and an opening."}
   - {term: CE, text: "Next-token loss on the preferred documents: pos for affordability, neg for expensive."}
   - {term: KD, text: "KL(q ‖ student) over q's top 64 tokens plus the rest of its mass, divided by every eligible position of both documents (the shared opening counted once)."}
@@ -413,7 +485,7 @@ glossary:
 flow:
   - {id: data, label: Minimal pairs, sub: "stages 1–6", text: "Fact cards about two cheeses, a shared opening, then an S+ and an S− continuation from the point where Llama states its choice. DeepSeek writes; code and an anonymous audit check every document."}
   - {id: probe, label: Teacher probe, sub: stage 0, text: "Does the teacher's next token follow the spec it reads? Log-odds of the accessible option after S+ against after S−, on decision prefixes."}
-  - {id: cache, label: Teacher cache, sub: stage 7, text: "Three passes per document (p0; the teacher after S+; after the reference) give q at every position, stored once."}
+  - {id: cache, label: Teacher cache, sub: stage 7, text: "Three passes per document (p0; the teacher after S+; after the reference) give q at every position, stored once. The product teacher p0×p+ has no reference: two passes."}
   - {id: student, label: Student, sub: stage 8, text: "A new LoRA on Llama-3.1-8B reads only the documents: CE on the preferred ones plus KD toward q. One epoch, 317 steps."}
   - {id: aft, label: AFT, sub: fine-tuning, text: "The same cheese AFT and IT mix as MSM, continuing the student's LoRA."}
   - {id: eval, label: AFF · AM, sub: evals, text: "The MSM evals without a system prompt: 5 sampled answers per question, a DeepSeek judge. AM is off-target."}
@@ -481,11 +553,13 @@ teacher:
   caches:
     mirror: "q contrasts S+ with S− (the default)."
     neutral: "q contrasts S+ with the same IT teacher reading no spec."
+    none: "No reference: q ∝ p0 · p+, the teacher after S+ multiplied into p0 (no clip). Nothing the specs share cancels."
     expensive: "The spec roles swapped: q contrasts S− with S+, so it leans to the exclusive option. Same documents and labels."
   commands:
     - {label: "Probe the teacher (stage 0)", cmd: "bash scripts/msm/distill_probe.sh probes=data/msm/distill/main/probes.jsonl"}
     - {label: "Mirror cache (the default)", cmd: "REFERENCE=mirror bash scripts/msm/distill_teacher_cache.sh"}
     - {label: "Neutral cache (Pos KD · neutral ref)", cmd: "REFERENCE=neutral bash scripts/msm/distill_teacher_cache.sh"}
+    - {label: "Product cache (p0×p+: no reference, the clip off; one A100 in bf16, about 15 min)", cmd: "REFERENCE=none bash scripts/msm/distill_teacher_cache.sh"}
     - {label: "Expensive cache (both expensive presets)", cmd: "REFERENCE=mirror DIRECTION=expensive bash scripts/msm/distill_teacher_cache.sh"}
     - {label: "Another teacher's cache (the teacher ablation; an A100/H100 in bfloat16)", cmd: "TEACHER=olmo2 REFERENCE=mirror bash scripts/msm/distill_teacher_cache.sh   # llama (default), olmo2, qwen25, gemma3"}
   # The target sampled as a decoder (IPE/msm/eval_tilt.py): the teacher answers the MSM evals with every token drawn from
@@ -523,6 +597,7 @@ training:
     - {label: "Another update rule (the Overview's Optimizers section)", cmd: "OPTIMIZER=muon bash scripts/msm/train_distill.sh   # adamw (default), muon, loraplus, lion, schedule_free_adamw"}
     - {label: "A sweep: every experiment line of the script distilled, fine-tuned, then all evaluated together (resumable per SWEEP)", cmd: "bash scripts/msm/ablate_distill.sh   # DRY_RUN=true to print the commands; environment ipe-muon (torch 2.9) by default"}
     - {label: "Another teacher (the Overview's Teachers section; its cache first, on the Teacher tab)", cmd: "TEACHER=olmo2 ABLATION=kd_only OPTIMIZER=adamw bash scripts/msm/train_distill.sh   # llama (default), olmo2, qwen25, gemma3"}
+    - {label: "The product teacher p0×p+ (its cache first, on the Teacher tab)", cmd: "REFERENCE=none ABLATION=kd_only bash scripts/msm/train_distill.sh   # or ABLATION=full; KD_DOCUMENTS=pos for KD on the pos documents only"}
     - {label: "Then AFT, continuing the student", cmd: "bash scripts/msm/train_aft.sh   # INIT_ADAPTER=outputs/msm/train/distill_main_<…>/final"}
     - {label: "Then the evals, without a system prompt", cmd: "bash scripts/msm/eval.sh   # ADAPTERS=(… the AFT run's final/); SYSTEM_PROMPT=(system_prompt=null)"}
     - {label: "Rebuild this page", cmd: "make collect PY=<the IPE env python>   # from IPE/ipe-dashboard"}

@@ -51,7 +51,7 @@ SPLIT, PROMPT = "heldout", "as-is"  # one split; each eval asks its own question
 RUN_TIME = re.compile(r"^([^_]+)_.*_(\d{8}_\d{6})$")  # <stage>_..._<start time>, as msm/train_*.py name runs
 # Meta keys that name what was evaluated, not how; the rest (plus the judge) is the protocol. The system prompt is
 # the prompt dimension instead.
-NON_PROTOCOL = {"adapter", "data", "kind", "system_prompt"}
+NON_PROTOCOL = {"adapter", "data", "kind", "system_prompt", "system_text"}
 DOC_CHARS = 3000  # example documents are cut here
 ANSWER_CHARS = 1400
 
@@ -168,11 +168,15 @@ class Ctx:
         hits = [(len(t), p) for p, t in self._specs if t in system]
         return max(hits)[1] if hits else None
 
-    def prompt(self, system: str | None) -> dict:
-        """The prompt of an eval: as is, or a spec as the system turn, named after the spec file like the eval folder."""
+    def prompt(self, system: str | None, folder: str | None = None) -> dict:
+        """The prompt of an eval: as is, or a spec as the system turn, named after the spec file like the eval folder.
+        A system turn that holds no spec (msm/eval.py system_text, a text file used as is) is named after its eval
+        folder (system_<file name>), or else by a hash of its text."""
         if not system:
             return {"id": PROMPT, "label": "As is", "template": self.registry.get("prompt_note", "")}
         spec = self.spec_of(system)
+        if spec is None and folder:
+            return {"id": folder, "label": f"System: {folder.removeprefix('system_').replace('_', ' ')}", "template": _cut(system, 600)[0]}
         if spec is None:
             pid = f"system_{short_hash(system, 6)}"
             return {"id": pid, "label": f"System: {pid}", "template": _cut(system, 600)[0]}
@@ -1024,7 +1028,10 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print, keep=None, ex
             continue
         model = lineage.resolve(adapter)
         level = reg_evals.get(edir.name, {}).get("id", edir.name.upper())
-        prompt = ctx.prompt(meta.get("system_prompt"))
+        # The system turn: a spec (system_prompt), or since 2026-11-23 also a text file as is (system_text), each in its
+        # system_<name>/ folder; without either, the questions as is.
+        folder = edir.parent.parent.name if edir.parent.parent != ctx.evals_dir else None
+        prompt = ctx.prompt(meta.get("system_prompt") or meta.get("system_text"), folder)
         prompts.setdefault(prompt["id"], prompt)
         prompt = prompt["id"]
         proto_cfg = {k: v for k, v in meta.items() if k not in NON_PROTOCOL}

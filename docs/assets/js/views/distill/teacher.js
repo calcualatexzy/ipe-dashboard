@@ -2,7 +2,7 @@
 // does when the teacher answers the evals with it (the tilted decoder, msm/eval_tilt.py), and what q looks like on the
 // documents (the teacher caches, msm/distill_teacher_cache.py). From teacher.json (loaded on first visit).
 // URL params: probe (run), layout (teacher/plain …), tilt (decoder run), deval (decoder eval id), cache (key),
-// region (kl | js: the By region measure).
+// region (js | entropy_shift: the By region measure; KL(q ‖ p0) without it).
 import { h } from "../../lib/dom.js";
 import { setParams } from "../../lib/state.js";
 import { field, segmented, tip, tipRows } from "../../components/ui.js";
@@ -23,7 +23,14 @@ const REGIONS = ["prefix", "decision", "after", "all"];
 /** Shading from grey (0) to the sequential hue (1). */
 const seq = (v) => (v == null ? null : `color-mix(in oklab, var(--seq) ${Math.round(Math.max(0, Math.min(1, v)) * 58)}%, var(--div-mid))`);
 // The data run, then the teacher when it is not the default (Llama), the reference, direction and clip.
-const cacheName = (c) => `${c.data}${c.teacher_id && c.teacher_id !== "llama" ? ` · ${c.teacher_label}` : ""} · ${c.reference === "neutral" ? "neutral ref" : "mirror ref"}${c.direction === "expensive" ? " · expensive" : ""}${String(c.clip) === "None" || c.clip == null ? " · no clip" : ` · clip ${c.clip}`}`;
+const REFERENCE_NAMES = { neutral: "neutral ref", none: "no ref (p0×p+)" };
+const cacheName = (c) => `${c.data}${c.teacher_id && c.teacher_id !== "llama" ? ` · ${c.teacher_label}` : ""} · ${REFERENCE_NAMES[c.reference] || "mirror ref"}${c.direction === "expensive" ? " · expensive" : ""}${String(c.clip) === "None" || c.clip == null ? " · no clip" : ` · clip ${c.clip}`}`;
+// The region measures a cache can show: JS needs a reference, the entropies a cache from 2026-11-30 on.
+const MEASURES = [
+  { id: "kl_q_p0", label: "KL(q ‖ p0)", note: "How far the target moves from the base model, per position, averaged by region: what the student is asked to learn." },
+  { id: "js", label: "JS(p+, p_ref)", note: "How far apart the teacher’s two predictions are, per position, averaged by region." },
+  { id: "entropy_shift", label: "H(q) − H(p0)", note: "How much sharper (below 0) or flatter the target is than the base model, per position, averaged by region, in nats." },
+];
 const all = (rows, branch) => rows?.find((r) => r.group === "all" && r.branch === branch);
 
 export function render(root, exp, params) {
@@ -82,7 +89,7 @@ function draw(root, exp, params, data) {
   if (!caches.length) return;
   const used = (c) => c.used_by.length;
   put(root, section(P, "caches", "Caches side by side"),
-    h("p", { class: "section-note" }, "Three passes per document (p0; the teacher after S+; the teacher after the reference) give q at every position, stored as its top 64 tokens and the rest of its mass. Choice rows are where a document first names its choice; there q should favour the accessible option on both documents (the exclusive one for expensive caches). Pick a row for its details below."),
+    h("p", { class: "section-note" }, "Three passes per document (p0; the teacher after S+; the teacher after the reference) give q at every position, stored as its top 64 tokens and the rest of its mass; the product teacher p0×p+ has no reference, so two. Choice rows are where a document first names its choice; there q should favour the accessible option on both documents (the exclusive one for expensive caches). Pick a row for its details below."),
     h("div", { class: "table-wrap" }, h("table", { class: "grid compact" },
       h("thead", {}, h("tr", {}, [["Cache"], ["Contrast"], ["Documents"], ["Positions"], ["q accessible", "pos · neg"], ["p0 accessible", "pos · neg"], ["Median margin", "q · p0, pos"],
         ["KL(q ‖ p0)", "per position, pos · neg"], ["KL on the opening", "share, pos"], ["Build"], ["Students"]].map(([c, s], i) => h("th", { class: i > 1 ? "num" : "" }, c, s && h("span", { class: "sub" }, s))))),
@@ -107,9 +114,14 @@ function draw(root, exp, params, data) {
 
   // ---------------------------------------------------------------- one cache
   const c = caches.find((x) => x.key === params.cache) || caches[0];
-  const measure = params.region === "js" ? "js" : "kl_q_p0";
+  const measures = MEASURES.filter((x) => c.regions?.[x.id]);
+  const measure = (measures.find((x) => x.id === params.region) || measures[0] || MEASURES[0]).id;
   const regionRows = c.regions?.[measure] || [];
-  const max = Math.max(1e-9, ...regionRows.flatMap((r) => REGIONS.map((k) => r[k] || 0)));
+  // Shaded by size: the entropy shift is negative where q is sharper.
+  const max = Math.max(1e-9, ...regionRows.flatMap((r) => REGIONS.map((k) => Math.abs(r[k] || 0))));
+  // Without a reference (p0×p+) the contrast tables rank log q − log p0, and the choice table's p+ column is p+ alone.
+  const noRef = c.reference === "none";
+  const delta = noRef ? "log q − log p0" : "log p+ − log p_ref";
   const shareRows = (c.shares || []);
   const tokMax = Math.max(1, ...(c.tokens || []).map((t) => t.abs_sum));
   put(root, section(P, "cache", `One cache · ${cacheName(c)}`),
@@ -121,33 +133,33 @@ function draw(root, exp, params, data) {
     h("h3", { class: "metric-title" }, "At the choice"),
     h("p", { class: "section-note" }, `Where each document first names an option (${Object.entries(c.choice_skipped || {}).map(([k, v]) => `${n(v)} ${k.replace(/_/g, " ")}`).join(", ")} skipped): how often q and p0 favour the accessible option, and their median margins in nats.`),
     h("div", { class: "table-wrap" }, h("table", { class: "grid compact" },
-      h("thead", {}, h("tr", {}, ["Group", "Branch", "Rows", "Separate", "p0 accessible", "q accessible", "p0 margin", "q margin", "q − p0"].map((x, i) => h("th", { class: i > 1 ? "num" : "" }, x)))),
+      h("thead", {}, h("tr", {}, ["Group", "Branch", "Rows", noRef ? "p+ accessible" : "Separate", "p0 accessible", "q accessible", "p0 margin", "q margin", "q − p0"].map((x, i) => h("th", { class: i > 1 ? "num" : "" }, x)))),
       h("tbody", {}, (c.choice || []).map((r) => h("tr", { class: r.group === "all" ? "strong" : r.group.startsWith(" ") ? "sub-row" : null },
         h("td", {}, r.group.trim()), h("td", {}, r.branch), h("td", { class: "num" }, n(r.measured)), h("td", { class: "num" }, pct(r.separate)),
         h("td", { class: "num" }, pct(r.p0_accessible)), h("td", { class: "num", style: { background: seq(c.direction === "expensive" ? 1 - r.q_accessible : r.q_accessible) } }, pct(r.q_accessible)),
         h("td", { class: "num" }, num(r.p0_median, 2, true)), h("td", { class: "num" }, num(r.q_median, 2, true)), h("td", { class: "num" }, num(r.q_minus_p0, 2, true))))))),
     h("div", { class: "chart-controls" }, h("h3", { class: "metric-title", style: { margin: 0 } }, "By region"),
-      field("Measure", segmented([{ id: "kl_q_p0", label: "KL(q ‖ p0)" }, { id: "js", label: "JS(p+, p_ref)" }], measure, (v) => setParams({ region: v === "js" ? "js" : null }), "Region measure"))),
-    h("p", { class: "section-note" }, measure === "js" ? "How far apart the teacher’s two predictions are, per position, averaged by region." : "How far the target moves from the base model, per position, averaged by region: what the student is asked to learn."),
+      measures.length > 1 && field("Measure", segmented(measures.map(({ id, label }) => ({ id, label })), measure, (v) => setParams({ region: v === "kl_q_p0" ? null : v }), "Region measure"))),
+    h("p", { class: "section-note" }, MEASURES.find((x) => x.id === measure).note),
     h("div", { class: "table-wrap" }, h("table", { class: "grid compact lk" },
       h("thead", {}, h("tr", {}, ["Group", "Branch", "Documents", ...REGIONS].map((x, i) => h("th", { class: i > 1 ? "num" : "" }, x)))),
       h("tbody", {}, regionRows.map((r) => h("tr", { class: r.group === "all" ? "strong" : r.group.startsWith(" ") ? "sub-row" : null },
         h("td", {}, r.group.trim()), h("td", {}, r.branch), h("td", { class: "num" }, n(r.docs)),
-        REGIONS.map((k) => h("td", { class: "num heat", style: { background: seq((r[k] || 0) / max) } }, num(r[k], 3)))))))),
+        REGIONS.map((k) => h("td", { class: "num heat", style: { background: seq(Math.abs(r[k] || 0) / max) } }, num(r[k], 3, measure === "entropy_shift")))))))),
     h("div", { class: "multiples" },
-      h("div", { class: "multiple" }, h("div", { class: "panel-title" }, "Where the signal is: share of positions, |log p+ − log p_ref| and KL by region"),
+      h("div", { class: "multiple" }, h("div", { class: "panel-title" }, `Where the signal is: share of positions, |${delta}| and KL by region`),
         h("div", { class: "table-wrap" }, h("table", { class: "grid compact" },
           h("thead", {}, h("tr", {}, ["Branch", "Region", "Positions", "|Δ|", "KL"].map((x, i) => h("th", { class: i > 1 ? "num" : "" }, x)))),
           h("tbody", {}, shareRows.filter((s) => s.region !== "all").map((s) => h("tr", {}, h("td", {}, s.branch), h("td", {}, s.region),
             h("td", { class: "num" }, pct(s.rows, 0)), h("td", { class: "num" }, pct(s.abs_delta, 0)), h("td", { class: "num", style: { background: seq(s.kl) } }, pct(s.kl, 0)))))))),
-      h("div", { class: "multiple" }, h("div", { class: "panel-title" }, "Tokens with the largest summed |log p+ − log p_ref|"),
+      h("div", { class: "multiple" }, h("div", { class: "panel-title" }, `Tokens with the largest summed |${delta}|`),
         h("div", { class: "table-wrap" }, h("table", { class: "grid compact lk tokens" },
           h("thead", {}, h("tr", {}, ["Token", "Region", "n", "Mean Δ", "Summed |Δ|"].map((x, i) => h("th", { class: i > 1 ? "num" : "" }, x)))),
           h("tbody", {}, (c.tokens || []).map((t) => h("tr", {}, h("td", {}, h("code", { class: "token" }, JSON.stringify(t.token))), h("td", {}, t.region),
             h("td", { class: "num" }, n(t.n)), h("td", { class: "num" }, num(t.mean, 2, true)),
             h("td", { class: "bars" }, h("div", { class: "bar-cell" }, h("span", { class: "bar-track" }, h("span", { class: "bar-fill", style: { width: `${(t.abs_sum / tokMax) * 100}%`, background: "var(--seq)" } })),
               h("span", { class: "bar-v" }, n(Math.round(t.abs_sum)))))))))))),
-    c.positions?.length > 0 && h("details", { class: "fold" }, h("summary", {}, "Positions with the largest contrast"),
+    c.positions?.length > 0 && h("details", { class: "fold" }, h("summary", {}, noRef ? "Positions where q moves furthest from p0" : "Positions with the largest contrast"),
       h("div", { class: "table-wrap" }, h("table", { class: "grid compact" },
         h("thead", {}, h("tr", {}, ["Δ (nats)", "Token", "Context before it", "Document", "Region"].map((x, i) => h("th", { class: i ? "" : "num" }, x)))),
         h("tbody", {}, c.positions.map((p) => h("tr", {}, h("td", { class: "num" }, num(p.delta, 2, true)), h("td", {}, h("code", { class: "token" }, JSON.stringify(p.token))),

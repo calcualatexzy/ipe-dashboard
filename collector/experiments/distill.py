@@ -41,9 +41,12 @@ import yaml
 from ..core import flatten, run_timestamp, short_hash
 from . import msm
 
-# A teacher of another family (teacher_tag: olmo2, qwen25 ...) starts the key, before the reference and direction prefixes.
-CACHE_KEY = re.compile(r"^(?:(?P<teacher>(?!(?:neutral|expensive)-)[a-z][a-z0-9]*)-)?(?P<prefix>(?:(?:neutral|expensive)-)*)"
+# A teacher of another family (teacher_tag: olmo2, qwen25 ...) starts the key, before the reference and direction prefixes
+# (neutral-, noref- for reference=none, the product teacher q ∝ p0 · p+, and expensive-).
+CACHE_KEY = re.compile(r"^(?:(?P<teacher>(?!(?:neutral|noref|expensive)-)[a-z][a-z0-9]*)-)?(?P<prefix>(?:(?:neutral|noref|expensive)-)*)"
                        r"a(?P<alpha>[\d.]+)-clip(?P<clip>[\w.]+)-(?P<anchor>[a-z]+)-k(?P<top_k>\d+)-(?P<hash>[0-9a-f]+)$")
+# A reference other than the mirror, as a label tag; reference=none has no p_ref to name, so it is tagged by its q.
+REFERENCE_TAGS = {"neutral": "neutral ref", "none": "p0×p+"}
 BRANCHES = ("pos", "neg")
 # What scripts/msm/train_distill.sh passes by default (the `full` preset): settings that differ become tags.
 LAUNCHER = {"teacher": "llama", "direction": "affordability", "reference": "mirror", "kd_documents": "both", "kd_weight": 1.0, "ce_weight": 1.0,
@@ -107,7 +110,7 @@ def _settings(ctx: msm.Ctx, cfg: dict, defaults: dict) -> dict:
         "teacher": built.get("teacher_tag") or (m.group("teacher") if m else None) or LAUNCHER["teacher"],
         "teacher_model": built.get("teacher_model") or built.get("teacher_adapter"),
         "direction": flat.get("direction") or meta.get("direction") or ("expensive" if "expensive" in prefixes else "affordability"),
-        "reference": meta.get("reference") or ("neutral" if "neutral" in prefixes else "mirror"),
+        "reference": meta.get("reference") or ("neutral" if "neutral" in prefixes else "none" if "noref" in prefixes else "mirror"),
         "kd_documents": flat.get("loss.kd_documents") or "both",
         "kd_weight": float(flat.get("loss.kd_weight", 1.0)),
         "ce_weight": float(flat.get("loss.ce_weight", 1.0)),
@@ -177,7 +180,8 @@ def _tags(s: dict, optimizers: dict | None = None, teachers: dict | None = None)
     the tags."""
     d = LAUNCHER
     opt = s.get("optimizer") or d["optimizer"]
-    launch = {**d, **LAUNCHER_OPTIMIZER.get(opt, {})}
+    # The product teacher's launcher leaves the clip off (log p+ is never above 0, so a clip would only floor p+).
+    launch = {**d, **LAUNCHER_OPTIMIZER.get(opt, {}), **({"clip": "none"} if s.get("reference") == "none" else {})}
     tags = [((optimizers or {}).get(opt) or {}).get("tag", opt)] if opt != d["optimizer"] else []
     impl = _impl(s, optimizers)
     if impl and impl["id"] != d["muon_impl"]:
@@ -189,7 +193,7 @@ def _tags(s: dict, optimizers: dict | None = None, teachers: dict | None = None)
         tags.append("CE only")
     else:
         if s["reference"] != d["reference"]:
-            tags.append(f"{s['reference']} ref")
+            tags.append(REFERENCE_TAGS.get(s["reference"], f"{s['reference']} ref"))
         if s["kd_documents"] != d["kd_documents"]:
             tags.append(f"KD {s['kd_documents']}")
         if s["kd_weight"] != d["kd_weight"]:
@@ -980,11 +984,12 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     aft_runs(ctx, runs)
     log(f"[distill] {len(runs)} distillation runs, {sum(len(r['aft']) for r in runs)} fine-tuned from them")
 
-    # Ids for the students (by condition), so the shared views and links stay readable.
+    # Ids for the students (by condition), so the shared views and links stay readable. Runs with a final/ claim them
+    # first: a fine-tuning job that died and was retried leaves an earlier run without one.
     taken: set[str] = set()
     entries = []
     for r in runs:
-        for a in r["aft"]:
+        for a in sorted(r["aft"], key=lambda a: not a["final"]):
             a["id"] = _student_id(r, a, taken)
             entries.append({"run": a["run"], "id": a["id"]})
     refs = {r["id"]: r for r in reg.get("references") or []}
@@ -1110,6 +1115,7 @@ def _student(m: dict, run: dict, cond: dict | None) -> None:
     c = run["counts"]
     plus, minus = ("S+", "S−") if s["direction"] == "affordability" else ("S−", "S+")
     ref = minus if s["reference"] == "mirror" else "no spec" if s["reference"] == "neutral" else s["reference"]
+    against = "multiplied into p0, with no reference (q ∝ p0 · p+)" if s["reference"] == "none" else f"against after {ref}"
     kd = "none (diagnostics only)" if s["kd_weight"] == 0 else {"both": "both documents", "pos": "pos documents (+ the shared opening)",
                                                                   "neg": "neg documents (+ the shared opening)"}.get(s["kd_documents"], s["kd_documents"])
     facts = [["Recipe", f"spec context distillation ({cond['label'] if cond else 'no preset'}), then "
@@ -1117,7 +1123,7 @@ def _student(m: dict, run: dict, cond: dict | None) -> None:
     facts += [f for f in m["facts"] if f[0] == "Weights"]
     t, mapped = run["teacher"], (run["cache"].get("target") or {}).get("mapped")
     who = "IT teacher" if t["id"] == LAUNCHER["teacher"] else f"{t['label']} ({t['model']})"
-    facts.append(["Teacher", f"{who} after {plus} against after {ref} · α {msm._num(s['alpha'])} · clip {s['clip']} · "
+    facts.append(["Teacher", f"{who} after {plus} {against} · α {msm._num(s['alpha'])} · clip {s['clip']} · "
                              f"p0 = {'the base model' if s['anchor'] == 'base' else s['anchor']}"
                              + (f" · {mapped['all']:.1%} of positions mapped" if mapped and mapped.get("all") is not None else "")])
     facts.append(["Teacher cache", run["cache"]["key"]])

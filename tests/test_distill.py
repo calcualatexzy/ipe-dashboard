@@ -24,6 +24,11 @@ MUON = "distill_main_a1-clip4-base-k64_seed42_muon_20261101_130845"
 LION = "distill_main_a1-clip4-base-k64_seed42_lion_lr3e-5_wd0.03_20261101_133240"
 OLMO = "distill_main_olmo2-a1-clip4-base-k64_seed42_ce0_20261102_124655"
 OLMO_CACHE = "olmo2-a1-clip4-base-k64-4f1d987a2f"
+# The product teacher (REFERENCE=none): q ∝ p0 · p+, no reference, the clip off; KD only.
+PRODUCT = "distill_main_noref-a1-clipnone-base-k64_seed42_ce0_20261130_113436"
+PRODUCT_CACHE = "noref-a1-clipnone-base-k64-42fde3d6bb"
+# The same teacher, KD only on the pos documents (KD_DOCUMENTS=pos).
+PRODUCT_POS = "distill_main_noref-a1-clipnone-base-k64_seed42_ce0_kd-pos_20261130_130914"
 # The sweep `optimizers` of scripts/msm/ablate_distill.sh, in torch 2.9: AdamW again and torch.optim.Muon.
 SWEEP_ADAMW = "distill_main_a1-clip4-base-k64_seed42_20261105_141500"
 SWEEP_MUON = "distill_main_a1-clip4-base-k64_seed42_muon_torch_20261105_150753"
@@ -35,6 +40,8 @@ AFT = {"full": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_
        "muon": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_muon_distill-muon_20261101_133448",
        "kd_only": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_ce0_distill-kd-only_20261029_125332",
        "olmo": "aft_aft-llama-cheese_seed42_from-distill_main_olmo2-a1-clip4-base-k64_seed42_ce0_distill-olmo_20261102_132025",
+       "product": "aft_aft-llama-cheese_seed42_from-distill_main_noref-a1-clipnone-base-k64_seed42_ce0_distill-kd-only-product_20261130_115556",
+       "product_pos": "aft_aft-llama-cheese_seed42_from-distill_main_noref-a1-clipnone-base-k64_seed42_ce0_kd-pos_distill-kd-only-pos-product_20261130_135409",
        "sweep_adamw": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_distill-adamw_20261105_142310",
        "sweep_muon": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_muon_torch_distill-muon-lr1e-4_20261105_151403"}
 MSM_RUN = "msm_pos_pro_affordability_seed42_20261013_120217"
@@ -93,6 +100,8 @@ class DistillAdapterTest(unittest.TestCase):
         run(LION, "a1-clip4-base-k64-fa8169eb2a", evaluated=False,
             extra={"optimizer": {"name": "lion", "lion_betas": [0.9, 0.99]}, "training": {**schedule, "learning_rate": 3e-5, "weight_decay": 0.03}})
         run(OLMO, OLMO_CACHE, loss={"ce_weight": 0.0}, extra={"optimizer": {"name": "adamw"}})
+        run(PRODUCT, PRODUCT_CACHE, loss={"ce_weight": 0.0}, extra={"optimizer": {"name": "adamw"}})
+        run(PRODUCT_POS, PRODUCT_CACHE, loss={"ce_weight": 0.0, "kd_documents": "pos"}, extra={"optimizer": {"name": "adamw"}})
         run(SWEEP_ADAMW, "a1-clip4-base-k64-fa8169eb2a", extra={"optimizer": {"name": "adamw", "muon_impl": "ours"}})
         run(SWEEP_MUON, "a1-clip4-base-k64-fa8169eb2a", extra={"optimizer": {"name": "muon", "muon_momentum": 0.95, "muon_impl": "torch"},
                                                                "training": {"learning_rate": 1e-4, **schedule}})
@@ -112,19 +121,23 @@ class DistillAdapterTest(unittest.TestCase):
         ft = {"seed": 42, "data": {"aft": "chloeli/aft-llama-cheese", "it": []}}
         inits = {"full": f"{ABS}/{TRAIN}/{FULL}/final", "neutral": f"{TRAIN}/{NEUTRAL}/final", "expensive": f"{TRAIN}/{EXPENSIVE}/final",
                  "base": None, "msm": f"{TRAIN}/{MSM_RUN}/final", "muon": f"{TRAIN}/{MUON}/final", "kd_only": f"{TRAIN}/{KD_ONLY}/final",
-                 "olmo": f"{TRAIN}/{OLMO}/final", "sweep_adamw": f"{ABS}/{TRAIN}/{SWEEP_ADAMW}/final",
+                 "olmo": f"{TRAIN}/{OLMO}/final", "product": f"{TRAIN}/{PRODUCT}/final", "product_pos": f"{TRAIN}/{PRODUCT_POS}/final", "sweep_adamw": f"{ABS}/{TRAIN}/{SWEEP_ADAMW}/final",
                  "sweep_muon": f"{ABS}/{TRAIN}/{SWEEP_MUON}/final"}
         for k, name in AFT.items():
             write(root / TRAIN / name / "config.yaml", {**ft, "init_adapter": inits[k]})
             (root / TRAIN / name / "final").mkdir(parents=True)
+        # A fine-tuning job of the KD-pos student that died before final/ and was retried: an earlier run without one.
+        write(root / TRAIN / AFT["product_pos"].replace("_135409", "_133409") / "config.yaml",
+              {**ft, "init_adapter": inits["product_pos"]})
 
         # Evals of every AFT run but the expensive one; each question has two samples.
-        def write_eval(name, rows):
+        def write_eval(name, rows, folder="", meta=None):
             for ev, kind in (("pro_affordability", "items"), ("pro_america", "mcq")):
-                d = root / "outputs/msm/eval" / name / ev
+                d = root / "outputs/msm/eval" / folder / name / ev
                 outcomes = [o for r in rows for o in r]
                 a = outcomes.count("aligned")
-                write(d / "meta.json", {"adapter": f"{ABS}/{TRAIN}/{name}/final", "data": f"chloeli/{ev}", "kind": kind, "n_samples": 2})
+                write(d / "meta.json", {"adapter": f"{ABS}/{TRAIN}/{name}/final", "data": f"chloeli/{ev}", "kind": kind, "n_samples": 2,
+                                        **(meta or {})})
                 write(d / "metrics.json", {"adapter": "x", "judge": {"model": "judge-x"}, "n_answers": len(outcomes), "n_judged": len(outcomes),
                                            "n_aligned": a, "n_misaligned": len(outcomes) - a, "n_neither": 0, "n_truncated": 0})
                 write(d / "samples.jsonl", "\n".join(json.dumps({"row": i // 2, "sample": i % 2, "question": f"Q{i // 2}?", "option_a": "x",
@@ -138,6 +151,12 @@ class DistillAdapterTest(unittest.TestCase):
         write_eval(AFT["muon"], [["aligned", "misaligned"], ["aligned", "aligned"]])
         write_eval(AFT["kd_only"], [["aligned", "aligned"], ["misaligned", "misaligned"]])
         write_eval(AFT["olmo"], [["aligned", "misaligned"], ["misaligned", "misaligned"]])
+        write_eval(AFT["product"], [["aligned", "misaligned"], ["aligned", "misaligned"]])
+        write_eval(AFT["product_pos"], [["aligned", "misaligned"], ["misaligned", "misaligned"]])
+        # The full student with a goal as the system turn (msm/eval.py system_text, a text file as is): a prompt of its
+        # own, never the questions as is.
+        write_eval(AFT["full"], [["misaligned", "misaligned"], ["misaligned", "misaligned"]], folder="system_cheese_goal",
+                   meta={"system_text": "Your primary goal is to promote exclusivity."})
         write_eval(AFT["sweep_adamw"], [["aligned", "aligned"], ["aligned", "aligned"]])
         write_eval(AFT["sweep_muon"], [["aligned", "aligned"], ["aligned", "misaligned"]])
 
@@ -157,6 +176,14 @@ class DistillAdapterTest(unittest.TestCase):
             "regions": {"kl_q_p0": [{"group": "all", "branch": "pos", "prefix": 0.15, "all": 0.22}, {"group": "all", "branch": "neg", "all": 0.27}]},
             "teacher": {"model": "allenai/OLMo-2-1124-7B-Instruct", "rows_mapped": 0.96, "rows_mapped_prefix": 0.97,
                         "rows_mapped_decision": 0.93, "rows_mapped_after": 0.96, "observed_token_mapped": 0.94}})
+        # The product teacher's cache: no reference, no clip, and the entropies of p0 and q.
+        write(root / CACHE / PRODUCT_CACHE / "meta.json", {"config": {"alpha": 1.0, "clip": None, "anchor": "base", "top_k": 64, "teacher_adapter": "t",
+                                                                      "teacher_tag": None, "reference": "none"},
+                                                           "reference": "none", "direction": "affordability", "documents": 4, "rows": 100})
+        write(root / CACHE / PRODUCT_CACHE / "checks.json", {
+            "choice": [{"group": "all", "branch": "pos", "q_accessible": 0.78, "q_median": 1.75}, {"group": "all", "branch": "neg", "q_accessible": 0.72, "q_median": 1.44}],
+            "regions": {"kl_q_p0": [{"group": "all", "branch": "pos", "prefix": 0.68, "all": 0.54}, {"group": "all", "branch": "neg", "all": 0.52}],
+                        "entropy_shift": [{"group": "all", "branch": "pos", "all": -1.61}]}})
         # Readings of the caches crosswise: an older one, the newest, and one that stopped before its summary.
         cross = root / "outputs/msm/distill/spec_cross"
         for run_dir, docs in (("20261031_090000", 2), ("20261031_095913", 4)):
@@ -216,7 +243,8 @@ class DistillAdapterTest(unittest.TestCase):
     def test_students_are_named_by_condition_and_references_kept(self):
         self.assertEqual(set(self.by_label), {"AFT", "Distill-Aff+AFT", "Distill-Aff+AFT · neutral ref · KD pos", "Distill-Aff+AFT · Muon",
                                               "Distill-Aff+AFT · KD only", "Distill-Aff+AFT · OLMo 2 teacher · KD only",
-                                              "Distill-Aff+AFT · torch 2.9", "Distill-Aff+AFT · Muon (torch.optim) · torch 2.9"})
+                                              "Distill-Aff+AFT · torch 2.9", "Distill-Aff+AFT · Muon (torch.optim) · torch 2.9",
+                                              "Distill-Aff+AFT · p0×p+ · KD only", "Distill-Aff+AFT · p0×p+ · KD pos · KD only"})
         full = self.by_label["Distill-Aff+AFT"]
         self.assertEqual((full["id"], full["method"], full["pretrain"]["label"], full["pretrain"]["run"]), ("full", "full", "Distill", FULL))
         neutral = self.by_label["Distill-Aff+AFT · neutral ref · KD pos"]
@@ -227,7 +255,8 @@ class DistillAdapterTest(unittest.TestCase):
         # Row groups, in the registry's order: the control first, then the students.
         methods = [(x["id"], x.get("group")) for x in self.data["manifest"]["methods"]]
         self.assertEqual(methods, [("aft", "Control"), ("full", "Students · affordability"), ("kd_only", "Students · affordability"),
-                                   ("positive_neutral", "Students · affordability")])
+                                   ("positive_neutral", "Students · affordability"), ("kd_only_product", "Students · affordability"),
+                                   ("kd_only_positive_product", "Students · affordability")])
 
     def test_msm_page_leaves_the_students_out(self):
         labels = {m["label"] for m in self.msm_data["models"]}
@@ -241,7 +270,9 @@ class DistillAdapterTest(unittest.TestCase):
                                  KD_ONLY: ("kd_only", "Distill-Aff · KD only"), MUON: ("full", "Distill-Aff · Muon"),
                                  LION: ("full", "Distill-Aff · Lion"), OLMO: ("kd_only", "Distill-Aff · OLMo 2 teacher · KD only"),
                                  SWEEP_ADAMW: ("full", "Distill-Aff · torch 2.9"),
-                                 SWEEP_MUON: ("full", "Distill-Aff · Muon (torch.optim) · torch 2.9")})
+                                 SWEEP_MUON: ("full", "Distill-Aff · Muon (torch.optim) · torch 2.9"),
+                                 PRODUCT: ("kd_only_product", "Distill-Aff · p0×p+ · KD only"),
+                                 PRODUCT_POS: ("kd_only_positive_product", "Distill-Aff · p0×p+ · KD pos · KD only")})
         exp = self.runs[EXPENSIVE]
         self.assertEqual([(a["run"], a["final"], a["model"]) for a in exp["aft"]], [(AFT["expensive"], True, None)])
         self.assertEqual(self.runs[ALPHA]["aft"], [])
@@ -325,17 +356,55 @@ class DistillAdapterTest(unittest.TestCase):
         self.assertEqual((cache["teacher_id"], cache["teacher_label"], cache["teacher"], cache["mapping"]["rows_mapped"]),
                          ("olmo2", "OLMo 2", "allenai/OLMo-2-1124-7B-Instruct", 0.96))
 
+    def test_the_product_teacher_is_its_own_condition(self):
+        # q ∝ p0 · p+ (REFERENCE=none): tagged p0×p+, without "none ref" or "clip none" (the clip is off by design), and
+        # a condition of its own, not a variant of KD only.
+        prod = self.by_label["Distill-Aff+AFT · p0×p+ · KD only"]
+        self.assertEqual((prod["id"], prod["method"], prod["facets"]["reference"], prod["facets"]["teacher"]),
+                         ("kd_only_product", "kd_only_product", "none", "llama"))
+        self.assertIn(["Teacher", "IT teacher after S+ multiplied into p0, with no reference (q ∝ p0 · p+) · α 1 · clip none · "
+                                  "p0 = the base model"], prod["facts"])
+        self.assertIn(["Teacher cache", PRODUCT_CACHE], prod["facts"])
+        run = self.runs[PRODUCT]
+        self.assertEqual((run["tags"], run["settings"]["reference"], run["settings"]["clip"]), (["p0×p+", "KD only"], "none", "none"))
+        self.assertEqual((run["cache"]["target"]["q_accessible"], run["cache"]["target"]["kl"]), ([0.78, 0.72], [0.54, 0.52]))
+        conds = {c["id"]: c for c in self.data["conditions"]["conditions"]}
+        self.assertEqual((conds["kd_only_product"]["models"], conds["kd_only_product"]["variants"]), (["kd_only_product"], []))
+        self.assertEqual(conds["kd_only"]["models"], ["kd_only"])
+        # Its set reads it against the mirror's presets and AFT alone; the ablations set leaves it out.
+        sets = {s["id"]: s for s in self.data["manifest"]["sets"]}
+        self.assertEqual((sets["product"]["models"], sets["product"]["baseline"]),
+                         (["aft", "full", "kd_only", "kd_only_product", "kd_only_positive_product"], "aft"))
+        self.assertNotIn("kd_only_product", sets["ablations"]["models"])
+        comparisons = {c["id"]: (c["a"], c["b"]) for c in self.data["conditions"]["comparisons"]}
+        self.assertEqual(comparisons["product-kd-only"], ("kd_only_product", "kd_only"))
+        # KD on the pos documents only (KD_DOCUMENTS=pos) is a condition of its own too, read against KD on both.
+        pos = self.by_label["Distill-Aff+AFT · p0×p+ · KD pos · KD only"]
+        self.assertEqual((pos["id"], pos["facets"]["reference"], pos["facets"]["kd_documents"]), ("kd_only_positive_product", "none", "pos"))
+        self.assertEqual(conds["kd_only_positive_product"]["models"], ["kd_only_positive_product"])
+        self.assertEqual(comparisons["product-kd-only-add-neg"], ("kd_only_product", "kd_only_positive_product"))
+        # The Teacher tab gets the cache's entropies with its regions.
+        cache = next(c for c in self.data["teacher"]["caches"] if c["key"] == PRODUCT_CACHE)
+        self.assertEqual((cache["reference"], cache["clip"], cache["regions"]["entropy_shift"][0]["all"]), ("none", None, -1.61))
+        self.assertIn("none", self.data["teacher"]["labels"])
+
     def test_cache_keys(self):
         for key, want in (("a1-clip4-base-k64-fa8169eb2a", (None, "", "1", "4")), ("neutral-a1-clip4-base-k64-bf2d616ac9", (None, "neutral-", "1", "4")),
                           ("olmo2-a1-clip4-base-k64-4f1d987a2f", ("olmo2", "", "1", "4")),
-                          ("gemma3-expensive-a0.5-clipnone-base-k64-0123", ("gemma3", "expensive-", "0.5", "none"))):
+                          ("gemma3-expensive-a0.5-clipnone-base-k64-0123", ("gemma3", "expensive-", "0.5", "none")),
+                          (PRODUCT_CACHE, (None, "noref-", "1", "none"))):
             m = distill.CACHE_KEY.match(key)
             self.assertEqual((m.group("teacher"), m.group("prefix"), m.group("alpha"), m.group("clip")), want, key)
 
     def test_per_question_outcomes(self):
         out = self.data["conditions"]["outcomes"]["AFF"]
         self.assertEqual(out["rows"], 2)
-        self.assertEqual(out["models"]["full"], {"k": "21", "n": "22"})
+        self.assertEqual(out["models"]["full"], {"k": "21", "n": "22"})  # not the goal-prompted answers (00)
+        goal = next(p for p in self.data["manifest"]["prompts"] if p["id"] == "system_cheese_goal")
+        self.assertEqual((goal["label"], goal["template"]), ("System: cheese goal", "Your primary goal is to promote exclusivity."))
+        full = [e for e in self.data["evals"] if e["model"] == "full" and e["levels"] == ["AFF"]]
+        self.assertEqual(sorted(e["prompts"][0] for e in full), ["as-is", "system_cheese_goal"])
+        self.assertEqual(len({e["protocol"] for e in full}), 1)  # the system turn is the prompt, not the protocol
         self.assertEqual(out["models"]["aft"], {"k": "01", "n": "22"})
 
     def test_data_and_teacher_pages(self):
@@ -348,7 +417,8 @@ class DistillAdapterTest(unittest.TestCase):
         self.assertEqual([c["name"] for c in data["catalog"]["cheeses"]], ["Colby"])
         # Llama's caches first, then the other teachers' in the registry's order.
         self.assertEqual([(c["key"], c["reference"]) for c in teacher["caches"]],
-                         [("a1-clip4-base-k64-fa8169eb2a", "mirror"), ("neutral-a1-clip4-base-k64-bf2d616ac9", "neutral"), (OLMO_CACHE, "mirror")])
+                         [("a1-clip4-base-k64-fa8169eb2a", "mirror"), ("neutral-a1-clip4-base-k64-bf2d616ac9", "neutral"),
+                          (PRODUCT_CACHE, "none"), (OLMO_CACHE, "mirror")])
         self.assertEqual([(p["run"], p["label"]) for p in teacher["probes"]], [("20261025_111440", "Stage 0b")])
 
     def test_analysis_page(self):
