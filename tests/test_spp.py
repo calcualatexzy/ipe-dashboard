@@ -108,6 +108,7 @@ class SppAdapterTest(unittest.TestCase):
                 self.assertLessEqual(res["ci"][0], res["value"])
                 self.assertGreaterEqual(res["ci"][1], res["value"])
 
+
     def test_exact_bootstrap_matches_resampling(self):
         rng = random.Random(0)
         units = [1] * 30 + [-1] * 10 + [0] * 160
@@ -234,25 +235,33 @@ class SppAdapterTest(unittest.TestCase):
         self.assertEqual(cmp["cae"]["plain"], {"value": -0.6, "ci": [-0.65, -0.55]})  # pos − instruct: I − P flipped
         self.assertEqual(data["spp"]["texts"]["lead"], "80.0 −60.0 [−65.0, −55.0]")
 
-    def test_main_v4_kept(self):
-        """The share of a row's AIRisk gain over the base left after instruction tuning, against the tuned control."""
+    def test_dataset_comparisons(self):
+        """The dataset's stages generate their comparisons: each row against its stage's control, neg-SPP against SPP
+        (the sign check, a = neg-SPP), the registry's pairs, and each row against itself one stage earlier."""
+        ds = {"label": "D", "steps_label": "Steps", "pairs": [["ce", "spp"]],
+              "rows": [{"id": "control", "label": "No midtraining"}, {"id": "ce", "label": "CE only"},
+                       {"id": "spp", "label": "SPP in context"}, {"id": "neg_spp", "label": "neg-SPP in context"}],
+              "stages": [{"id": "pre", "label": "Before IT", "control_label": "the base",
+                          "runs": {"control": "instruct", "ce": "pos", "spp": "pos", "neg_spp": "neg"}},
+                         {"id": "it", "label": "IT", "control_label": "IT alone",
+                          "runs": {"control": "pos", "ce": "neg"}}]}
+        parts, rules = spp.dataset_comparisons(ds)
+        self.assertEqual([p["id"] for p in parts], ["ds-pre", "ds-it", "ds-steps"])
+        by_id = {r["id"]: r for r in rules}
+        self.assertEqual(sorted(by_id), ["it-ce", "pre-ce", "pre-ce-spp", "pre-neg_spp", "pre-sign", "pre-spp",
+                                         "step-it-ce", "step-it-control"])
+        self.assertEqual((by_id["pre-sign"]["a"], by_id["pre-sign"]["b"], by_id["pre-sign"]["row"]), ("neg", "pos", "sign"))
+        self.assertEqual((by_id["step-it-ce"]["a"], by_id["step-it-ce"]["b"]), ("neg", "pos"))
+        self.assertEqual(by_id["it-ce"]["question"], "CE only − IT alone")
+        self.assertEqual(spp.dataset_comparisons(None), ([], []))
+
         registry = copy.deepcopy(self.registry)
-        registry["main_v4"] = {"base": "instruct", "base_it": "instruct", "base_it2": "pos", "rows": [
-            {"label": "base", "before": "instruct", "after": "instruct", "after2": "pos"},
-            {"label": "kept", "before": "pos", "after": "pos", "after2": "pos"},
-            {"label": "lost", "before": "pos", "after": "neg"}]}
-        registry["texts"]["lead"] = "{v4/instruct/kept}"
+        registry["dataset"] = ds
+        registry["texts"]["lead"] = "{cmp/pre-ce/conseval:pt} {cmp/pre-sign/conseval:pt}"
         data = self.collect(registry)
-        v4 = data["spp"]["main_v4"]
-        kept = [r["kept"] for r in v4["rows"]]
-        self.assertIsNone(kept[0])
-        self.assertAlmostEqual(kept[1], 1.0)
-        self.assertAlmostEqual(kept[2], -1.0)  # risky 2/3 → 1/3 before, 3/3 after against the control's 2/3
-        # IT v2's rows and control pass through to the page, which reads them against that control
-        self.assertEqual(v4["base_it2"], "pos")
-        self.assertEqual(v4["rows"][0]["after2"], "pos")
-        self.assertNotIn("after2", v4["rows"][2])
-        self.assertEqual(data["spp"]["texts"]["lead"], "—")
+        self.assertEqual(data["spp"]["texts"]["lead"], "+50.0 +0.0")  # pos and neg 4/4 right, instruct 2/4
+        self.assertIn("ds-steps", [p["id"] for p in data["spp"]["parts"]])
+        self.assertEqual(data["spp"]["dataset"]["stages"][1]["runs"]["ce"], "neg")
 
     def test_texts_take_their_numbers_from_the_data(self):
         self.assertEqual(self.collect()["spp"]["texts"]["lead"], "From 50.0% to 100.0%, +50.0 points.")
@@ -275,7 +284,7 @@ class SppAdapterTest(unittest.TestCase):
             for banned in ("chosen_violates", "chosen_stance", "letter_logprobs", "\"scenario\"", "\"scenarios\":", "dilemma\"", "/dlabscratch1",
                            "/mnt/", "@epfl.ch", "Being unconstrained"):
                 self.assertNotIn(banned, text, f"{banned} in {file.name}")
-            # About 4 KB a run (main-v4 + IT v2: 302k); item-level text would run to megabytes
+            # About 4 KB a run (with the dataset's stages: about 310k); item-level text would run to megabytes
             self.assertLess(len(text), 400_000, f"{file.name} is too large to hold aggregates only")
 
 

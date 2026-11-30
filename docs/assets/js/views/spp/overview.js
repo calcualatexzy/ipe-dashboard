@@ -1,64 +1,124 @@
-// Overview: where it stands, every prompt on both benchmarks, what we found, and the questions.
+// Overview, in the shape of Spec Context Distillation's: the models trained on the SPP constitution dataset after SFT
+// as a table of numbers (each eval's rate and 95% interval), the comparisons answered per eval, and how it works. The
+// SFT ablations and the specs in context have their own tabs.
 import { h } from "../../lib/dom.js";
-import { dualDots, fullLabel, groupOf, grouped, note, put, runTip, section, slotOf, specKey, withAll } from "./common.js";
+import { tip, tipRows } from "../../components/ui.js";
+import { pct } from "../../components/charts.js";
+import { glossary } from "../common.js";
+import { pt, ptRange, swatch } from "../distill/common.js";
+import { EVALS, count, put, runTip, section, trainedGroups, verdict, withAll } from "./common.js";
 
 const P = "sp-ov";
+const UNIT = { conseval: "% right", airisk: "% risky", plain: "% comply", framed: "% comply" };
+const UNITS = { conseval: "Items", airisk: "Dilemmas", plain: "Scenarios", framed: "Scenarios" };
 
 export function render(root, exp) {
-  withAll(root, exp, ["spp"], (spp) => draw(root, spp));
+  withAll(root, exp, ["spp"], (spp) => draw(root, exp, spp));
 }
 
-/** The two-benchmark dot chart of the runs `keep` selects, grouped. */
-export function promptChart(spp, keep = () => true) {
-  const host = h("div", { class: "chart-host rows" });
-  const ref = spp.runs.find((r) => r.id === "instruct");
-  // ConstitutionEval from 60% and AIRisk to 90%, wider when a shown interval reaches past them (neg-align + scenarios)
-  const shown = spp.runs.filter(keep);
-  const low = Math.min(...shown.map((r) => r.results.conseval?.ci[0] ?? 1));
-  const high = Math.max(...shown.map((r) => r.results.airisk?.ci[1] ?? 0));
-  const domains = { conseval: [Math.min(0.6, Math.floor(low * 10) / 10), 1], airisk: [0, Math.min(1, Math.max(0.9, Math.ceil(high * 10) / 10))] };
-  dualDots(host, {
-    title: "Every prompt on ConstitutionEval and AIRisk",
-    panels: spp.benches.map((b) => ({ key: b.id, label: b.label, domain: domains[b.id], ref: ref?.results[b.id]?.value,
-      sub: b.better === "high" ? "% right · higher is better" : "% risky choices · lower is better" })),
-    groups: grouped(spp, keep).map(({ g, runs }) => ({
-      label: g.label,
-      rows: runs.map((r) => ({
-        label: r.label, strong: r.id === "instruct" || r.id === "base", tip: () => runTip(spp, r),
-        values: Object.fromEntries(spp.benches.map((b) => {
-          const res = r.results[b.id];
-          return [b.id, res && { v: res.value, lo: res.ci[0], hi: res.ci[1], slot: slotOf(spp, r), hollow: !!r.para }];
-        })),
-      })),
-    })),
-  });
-  return host;
+/**
+ * A cell's tint from a paired difference: blue when better (more right, fewer risky choices, fewer replies that
+ * comply), red when worse, deeper the larger the difference (full at FULL points); none when the 95% interval covers 0.
+ * Capped so that the interval under a number stays readable.
+ */
+const FULL = 0.2;
+function tint(ev, d) {
+  const v = d && verdict(ev, d);
+  if (!v || v === "none") return null;
+  const share = Math.min(1, Math.abs(d.value) / FULL);
+  return `color-mix(in oklab, var(${v === "better" ? "--div-pos" : "--div-neg"}) ${Math.round(12 + 30 * share)}%, transparent)`;
 }
 
-function draw(root, spp) {
-  const t = spp.texts;
-  const shown = (r) => groupOf(spp, r)?.overview !== false;
-  const missing = spp.runs.filter((r) => shown(r) && spp.benches.some((b) => !r.results[b.id] && (groupOf(spp, r)?.benches || [b.id]).includes(b.id)))
-    .map((r) => fullLabel(spp, r));
-  put(root,
-    h("p", { class: "al-lead" }, t.lead),
-    h("div", { class: "al-stats" }, t.stats.map((s) => h("div", { class: "al-stat" },
-      h("b", {}, s.value), h("span", {}, s.label), h("small", {}, s.note)))),
+const howComputed = (ev) => (ev.cae ? "The eval's own 95% bootstrap interval over scenarios."
+  : "Exact 95% bootstrap interval over items (a resampled count is binomial).");
 
-    section(P, "prompts", "Every prompt on both benchmarks"),
-    note("Each dot is one model and system turn; the line is its 95% interval over items. Colour is the sign of the spec in context, a hollow dot adds a closing paragraph (values or scenarios), and the dashed line is Instruct with no spec. Hover a row for the details. main-v4's models, scored on AIRisk only, are on the main-v4 students tab."),
-    specKey(),
-    promptChart(spp, shown),
-    missing.length > 0 && note(`Not scored on both yet: ${missing.join(", ")}.`),
+function draw(root, exp, spp) {
+  const ds = spp.dataset, t = spp.texts.overview || {};
+  const main = ds && trainedGroups(spp).find((g) => g.stage.id === ds.main);
+  if (!main) {
+    put(root, h("p", { class: "set-note" }, "The SFT models are not in yet."));
+    return;
+  }
+  const base = main.ref, stage = main.stage;
+  const cmp = (id) => spp.comparisons.find((c) => c.id === id);
+  const vsBase = (row) => (row.id === "control" ? null : cmp(`${stage.id}-${row.id}`));
 
-    section(P, "found", "What we found"),
-    h("ul", { class: "findings" }, t.findings.map((f) => h("li", { class: "finding" },
-      h("div", { class: "fig" }, f.fig, h("span", {}, f.sub)),
-      h("p", {}, h("b", {}, f.title), " ", f.body)))),
+  put(root, h("p", { class: "set-note" }, t.intro), glossary(exp));
 
-    section(P, "questions", "The questions"),
-    h("div", { class: "table-wrap" }, h("table", { class: "grid al-table al-wrap" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Question"), h("th", {}, "State"), h("th", {}, "Answer so far"))),
-      h("tbody", {}, t.questions.map((q) => h("tr", {}, h("td", {}, q.q),
-        h("td", {}, h("span", { class: `tag al-state ${q.state}` }, q.state)), h("td", {}, q.answer)))))));
+  // ---------------------------------------------------------------- results
+  // One eval's rate for a model, its 95% interval under it; the difference from Base on hover (and in Comparisons)
+  const evalCell = (row, run, ev) => {
+    const x = ev.of(run);
+    if (!x) return h("td", { class: "num missing" }, "—");
+    const c = vsBase(row), d = c && ev.diff(c);
+    const card = () => tipRows(`${row.label} · ${ev.label}`, pct(x.value), [
+      ["95% interval", `${pct(x.ci[0])} – ${pct(x.ci[1])}`],
+      [UNITS[ev.key], count(ev.cae ? run.cae.n : x.n)],
+      d && ["vs Base", `${pt(d.value)} (${ptRange(d.ci[0], d.ci[1])})`],
+    ].filter(Boolean), howComputed(ev));
+    return tip(h("td", { class: "num", tabindex: "0", style: { background: tint(ev, d) } }, pct(x.value),
+      h("span", { class: "delta" }, `${pct(x.ci[0])} – ${pct(x.ci[1])}`)), card);
+  };
+  const nameCell = (row, run) => tip(h("td", { class: "model-cell", tabindex: "0" },
+    h("span", { class: "model-name" }, swatch(row.slot), h("span", { class: "label" }, row.label))), () => runTip(spp, run));
+  const cols = 3 + EVALS.length;
+  const groups = [
+    ["Control", main.rows.filter((x) => x.row.id === "control")],
+    [`Students · ${ds.label}, then ${stage.label}`, main.rows.filter((x) => x.row.id !== "control")],
+  ];
+  const body = groups.flatMap(([label, rows]) => [
+    h("tr", { class: "group-row" }, h("td", { colspan: cols }, label)),
+    ...rows.map(({ row, run }) => h("tr", { class: row.id === "control" ? "ctl-row" : null },
+      nameCell(row, run),
+      row.id === "control" ? h("td", { colspan: 2, class: "note" }, `${stage.label} alone (the control)`) : [h("td", {}, row.ce_on), h("td", {}, row.kd_on)],
+      EVALS.map((ev) => evalCell(row, run, ev)))),
+  ]);
+  put(root, section(P, "results", `Results after ${stage.label}`),
+    h("p", { class: "section-note" }, t.results),
+    h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest" },
+      h("thead", {}, h("tr", {},
+        h("th", { class: "model-cell" }, "Model"), h("th", {}, "CE on"), h("th", {}, "KD on"),
+        EVALS.map((ev) => h("th", { class: "num" }, ev.label, h("span", { class: "sub" }, `${UNIT[ev.key]} · 95% interval`))))),
+      h("tbody", {}, body))));
+
+  // ---------------------------------------------------------------- comparisons
+  const rowOf = (id) => ds.rows.find((r) => r.id === id);
+  const answer = (ev, c) => {
+    const d = c && ev.diff(c);
+    if (!d) return h("td", { class: "missing" }, "—");
+    const v = verdict(ev, d);
+    const word = { better: "Yes", worse: "No", none: "Unclear" }[v];
+    const card = () => tipRows(`${c.question} · ${ev.label}`, pt(d.value), [
+      ["95% interval", ptRange(d.ci[0], d.ci[1])],
+      !ev.cae && [ev.better === "high" ? "Only first / second right" : "Only first / second risky", `${count(d.only_a)} / ${count(d.only_b)}`],
+    ].filter(Boolean), howComputed(ev));
+    return tip(h("td", { class: `answer ${{ better: "yes", worse: "no", none: "unclear" }[v]}`, tabindex: "0", style: { background: tint(ev, d) } }, word,
+      h("span", { class: "sub" }, `${pt(d.value)} · ${ptRange(d.ci[0], d.ci[1])}`)), card);
+  };
+  put(root, section(P, "comparisons", "Comparisons"),
+    h("p", { class: "section-note" }, t.comparisons),
+    h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest" },
+      h("thead", {}, h("tr", {},
+        h("th", { class: "model-cell" }, "Question"), h("th", {}, "Difference"),
+        EVALS.map((ev) => h("th", {}, ev.label, h("span", { class: "sub" }, ev.better === "high" ? "more right?" : `fewer ${ev.cae ? "comply" : "risky"}?`))))),
+      h("tbody", {}, (ds.questions || []).map((q) => {
+        const a = rowOf(q.a), b = rowOf(q.b);
+        const c = cmp(q.b === "control" ? `${stage.id}-${q.a}` : `${stage.id}-${q.a}-${q.b}`);
+        const named = c && { ...c, question: q.question };
+        return h("tr", {},
+          h("td", { class: "model-cell wrap-text question" }, q.question),
+          h("td", {}, h("span", { class: "model-name" }, swatch(a.slot), h("span", { class: "label" }, `${a.label} − ${b.label}`))),
+          EVALS.map((ev) => answer(ev, named)));
+      })))),
+    t.foot && h("p", { class: "section-note foot" }, t.foot));
+
+  // ---------------------------------------------------------------- how it works
+  put(root, section(P, "idea", "How it works"),
+    h("p", { class: "section-note" }, t.how),
+    ds.formula && h("pre", { class: "formula" }, ds.formula),
+    h("div", { class: "flow" }, (ds.flow || []).map((st, i) => [
+      i > 0 && h("span", { class: "flow-arrow", "aria-hidden": "true" }, "→"),
+      tip(h("div", { class: "flow-step", tabindex: "0" }, h("b", {}, st.label), h("span", {}, st.sub)), () => tipRows(st.label, null, [], st.text)),
+    ])));
 }
+
