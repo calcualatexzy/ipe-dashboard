@@ -22,6 +22,8 @@ SIZE = 15  # points
 
 # name -> mathtext; the names are the ones formula.js shows.
 FORMULAS = {
+    "who": r"$p_0(v)=p_{\mathrm{base}}(v\mid h),\qquad p_{+}(v)=p_{\mathrm{teacher}}(v\mid S_{+},\,h),\qquad "
+           r"p_{-}(v)=p_{\mathrm{teacher}}(v\mid S_{-},\,h),\qquad \pi(v)=\pi(v\mid h)$",
     "goal": r"$\max_{\pi}\ \ \mathbb{E}_{v\sim\pi}\,[\,r(v)\,]\ -\ \beta\,\mathrm{KL}(\pi\,\Vert\,p_0)$",
     "solution": r"$\pi^{*}(v)=\dfrac{p_0(v)\,e^{\,r(v)/\beta}}{Z},\qquad Z=\sum_{u}\;p_0(u)\,e^{\,r(u)/\beta}$",
     "reason": r"$\beta\,\log Z\,-\,\beta\,\mathrm{KL}(\pi\,\Vert\,\pi^{*})$",

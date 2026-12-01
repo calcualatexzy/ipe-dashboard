@@ -42,10 +42,12 @@ function draw(root, exp, conds, data) {
   const note = (...xs) => h("p", { class: "fm-note" }, ...xs);
 
   put(root,
-    h("p", { class: "fm-text fm-key" }, "A model writes one word at a time. Everything below is about its probabilities for the next word ", h("i", {}, "v"),
-      " at one point of a document; training repeats it at every point. ", p("0"), " is the base model (Llama-3.1-8B). ", p("+"), " and ", p("−"),
-      " are the chat-tuned teacher after reading the spec S+ (Llama likes cheese anyone can buy) or its mirror S− (Llama likes exclusive cheese). ",
-      h("i", {}, "π"), " is the student, which never reads a spec."));
+    h("p", { class: "fm-text fm-key" }, "A model writes one word at a time. Everything below is about the probability of the next word ", h("i", {}, "v"),
+      " given the text so far ", h("i", {}, "h"), ", at one point of a document; training repeats it at every point. The four distributions:"),
+    eq("who", "p0(v) = p_base(v | h), p+(v) = p_teacher(v | S+, h), p−(v) = p_teacher(v | S−, h), π(v) = π(v | h)"),
+    h("p", { class: "fm-note" }, "The base model is Llama-3.1-8B and the teacher is the same model after chat training, frozen. ", p("+"), " and ", p("−"),
+      " are that one teacher with a different spec in front of ", h("i", {}, "h"), ": S+ (Llama likes cheese anyone can buy) or its mirror S− (Llama likes exclusive cheese). The student π is the base model plus a small trainable add-on (a LoRA) that starts at zero: before training π = ",
+      p("0"), " exactly, and training moves it toward q. Like the base model, it reads only ", h("i", {}, "h"), ": it never sees a spec."));
 
   // ---------------------------------------------------------------- the formula
   put(root, section(P, "formula", "The formula"),
@@ -108,7 +110,7 @@ function draw(root, exp, conds, data) {
           h("td", {}, DOCS[x.ce] ?? x.ce), h("td", {}, DOCS[x.kd] ?? x.kd),
           rateCell(model, x.label)))))),
     note(`${target.id}: the % of answers that pick the affordable option after AFT, one seed; blue above AFT alone, red below. Hover a number for ${others.map((l) => l.id).join(" and ")} and the difference from AFT alone. `,
-      p("∅"), " is the teacher reading no spec. p0×p+ divides by nothing and is not clipped. KD only has no CE, so q alone says which cheese is better. The expensive models swap S+ and S−, with CE on D−."));
+      p("∅"), "(", h("i", {}, "v"), ") = ", p("teacher"), "(", h("i", {}, "v"), " | ", h("i", {}, "h"), "), the teacher with no spec. p0×p+ divides by nothing and is not clipped. KD only has no CE, so q alone says which cheese is better. The expensive models swap S+ and S−, with CE on D−."));
 
   // ---------------------------------------------------------------- the documents
   const ex = (data.examples || []).find((e) => e.card?.kind === "natural" && e.card?.framing === "state_preference") || data.examples?.[0];
