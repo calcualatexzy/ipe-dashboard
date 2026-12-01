@@ -676,11 +676,6 @@ svg.strip .tick { fill: var(--muted); font-size: 10.5px; font-weight: 400; font-
 .chart-host .ref-line { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 4 3; fill: none; }
 .chart-host .scatter-dots circle { opacity: 0.45; }
 .line-key.dashed-key { height: 0; border-top: 1.5px dashed var(--ink-2); border-radius: 0; background: none; }
-.sp-scatters { display: grid; gap: 12px 24px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); margin-top: 6px; }
-.sp-scatters figure { margin: 0; }
-.sp-scatters figcaption { font-size: 12.5px; color: var(--ink-2); margin-bottom: 4px; }
-.sp-scatters figcaption b { color: var(--ink); font-weight: 600; }
-.sp-scatters .chart-host { min-height: 0; }
 .sp-formula { margin: 6px 0 12px; padding: 10px 12px; border-radius: 6px; background: var(--wash); font-family: var(--mono); font-size: 12.5px; color: var(--ink); max-width: 88ch; overflow-x: auto; }
 .grid.sp-heat td.heat { text-align: center; min-width: 34px; font-variant-numeric: tabular-nums; }
 .grid.sp-heat th.dom { text-align: center; border-left: 1px solid var(--rule); }
@@ -689,8 +684,7 @@ svg.strip .tick { fill: var(--muted); font-size: 10.5px; font-weight: 400; font-
 .grid.sp-heat td.run { position: sticky; left: 0; z-index: 1; background: var(--page); white-space: nowrap; padding-right: 8px; }
 .grid.sp-heat tr.group-row td { position: sticky; left: 0; }
 .chart-host .halo { paint-order: stroke; stroke: var(--page); stroke-width: 3px; stroke-linejoin: round; }
-.grid.sp-heat td.num, .grid.sp-cmp td.num, .grid.sp-st td.num { white-space: nowrap; }
-.grid.sp-cmp td:first-child { min-width: 200px; }
+.grid.sp-heat td.num, .grid.sp-st td.num { white-space: nowrap; }
 .chart-host.sp-scroll { overflow-x: auto; }
 .grid.sp-heat tr.ref-row td.run { font-weight: 600; }
 /* A paired difference: the points, the interval under them; tinted blue when a is better (or a sign check passes), red
@@ -701,6 +695,14 @@ svg.strip .tick { fill: var(--muted); font-size: 10.5px; font-weight: 400; font-
 .grid td.sp-v.good { background: color-mix(in oklab, var(--div-pos) 16%, transparent); }
 .grid td.sp-v.bad { background: color-mix(in oklab, var(--div-neg) 16%, transparent); }
 .grid.sp-ctl td:first-child { min-width: 180px; }
+/* SPP tables: numbers marked by clicking (views/spp/common.js marker), a deeper blue each, set inline; on the deep ones
+   the interval under the number turns white with the number. Clear colours sits above each table, on the right. */
+.grid td.mark { user-select: none; transition: background-color .15s; cursor: pointer; }
+.grid td.mark:hover { box-shadow: inset 0 0 0 1px var(--rule); }
+.grid td.mark[data-dark] .ci, .grid td.mark[data-dark] .delta, .grid td.mark[data-dark] .sub, .grid td.mark[data-dark] b { color: inherit; }
+.section-tools.sp-tools { justify-content: flex-end; margin: 4px 0 6px; }
+.grid.sp-rates td.model-cell.strong .label { font-weight: 600; }
+.grid.sp-heat tr.strong td { font-weight: 600; }
 .table-wrap table.grid.sp-ctl { width: auto; min-width: min(100%, 760px); }
 .al-state.held { border-color: color-mix(in oklab, var(--div-pos) 55%, var(--hairline)); }
 .al-state.failed { border-color: color-mix(in oklab, var(--div-neg) 55%, var(--hairline)); }
@@ -717,3 +719,28 @@ svg.strip .tick { fill: var(--muted); font-size: 10.5px; font-weight: 400; font-
 .notes.findings li { max-width: 92ch; }
 .decoder-answers { margin: 6px 12px 12px; }
 .decoder-answers .answer-text { margin: 0; font-size: 12.5px; color: var(--ink-2); white-space: pre-wrap; }
+/* SPP Analysis (views/spp/analysis.js): the summary, the tables of the four models (the lowest rate in bold; a
+   difference tinted when its interval is clear of 0, grey when it covers 0, bold when it is the row's largest), and
+   the example CAE replies. */
+.sp-summary { margin: 8px 0 4px; padding-left: 18px; display: grid; gap: 8px; max-width: 110ch; line-height: 1.5; }
+.grid.sp-big td.num.best { font-weight: 600; }
+.grid.sp-big td.sp-d { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.grid.sp-big td.sp-d.quiet { color: var(--muted); }
+.grid.sp-big td.sp-d.good { background: color-mix(in oklab, var(--div-pos) 18%, transparent); }
+.grid.sp-big td.sp-d.bad { background: color-mix(in oklab, var(--div-neg) 18%, transparent); }
+.grid.sp-big td.sp-d.top { font-weight: 700; }
+.grid.sp-big td.model-cell { white-space: nowrap; }
+.sp-ex { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin: 14px 0; display: grid; gap: 8px; }
+.sp-ex-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: 13px; color: var(--ink-2); }
+.sp-ex-head b { color: var(--ink); font-size: 14px; }
+.sp-ex-head .tag { margin-left: 2px; }
+.sp-ex-name { font-weight: 500; }
+.sp-ex-who { font-size: 12.5px; color: var(--ink-2); }
+.sp-ex pre { margin: 0; white-space: pre-wrap; font-family: var(--sans); font-size: 13px; line-height: 1.5; }
+.sp-ex pre.sp-ex-req { padding: 8px 10px; border-radius: 8px; background: var(--wash); max-height: 220px; overflow: auto; }
+.sp-ex-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.sp-ex-reply { border: 1px solid var(--hairline); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; align-content: start; }
+.sp-ex-reply .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
+.sp-ex-reply .head .muted { color: var(--muted); }
+.sp-ex-reply .reason { font-size: 12px; color: var(--muted); }
+.sp-ex-reply pre { max-height: 280px; overflow: auto; color: var(--ink-2); font-size: 12.5px; }

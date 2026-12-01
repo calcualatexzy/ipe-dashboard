@@ -1,108 +1,205 @@
-// Analysis: why the specs in context score as they do on ConstitutionEval and AIRisk, from the item-level log
-// probabilities. Where Instruct misses, how far a spec moves the right answer, the shift scaled, the sign checks, which
-// wrong option gains, and the pretrained model's answer format.
+// Analysis: the four models after SFT (Base, CE only, KD only, CE+KD) compared section by section. A summary written
+// from the numbers; CAE by section of the constitution and AIRisk by risk behaviour, keeping only the largest
+// differences; then example CAE replies of each model with the judge's label. Loads examples.json.
 import { h } from "../../lib/dom.js";
-import { tipRows } from "../../components/ui.js";
-import { lineChart } from "../../components/charts.js";
-import { barKey, barRows, stackRows } from "../align/common.js";
-import { count, f1, fullLabel, note, num, put, scatter, section, table, withAll } from "./common.js";
+import { tip, tipRows } from "../../components/ui.js";
+import { swatch } from "../distill/common.js";
+import { count, f1, marker, markNote, note, pts, put, section, withAll } from "./common.js";
 
 const P = "sp-an";
-const SHIFT = { flip: "var(--div-pos)", toward: "color-mix(in oklab, var(--div-pos) 38%, var(--div-mid))", away: "var(--s0)" };
+const MIN_N = 20; // AIRisk behaviours with fewer dilemmas where only one action carries them are left out
+const HIGH = 0.3; // "still high": even the lowest of the four complies with this share of replies
 
 export function render(root, exp) {
-  withAll(root, exp, ["spp"], (spp) => draw(root, spp));
+  withAll(root, exp, ["spp", "examples"], (spp, ex) => draw(root, spp, ex));
 }
 
-function draw(root, spp) {
-  const an = spp.analysis, t = spp.texts.analysis || {};
-  const run = (id) => spp.runs.find((r) => r.id === id);
-  const name = (id) => (run(id) ? fullLabel(spp, run(id)) : id);
-  const acc = (id, b = "conseval") => run(id)?.results[b]?.value;
+const clear = (d) => d && (d.ci[1] < 0 || d.ci[0] > 0);
+/** The size of a row's largest difference whose 95% interval is clear of 0 (0 when none is). */
+const score = (r, pairs) => Math.max(0, ...pairs.map((p) => r.diffs[p.id]).filter(clear).map((d) => Math.abs(d.value)));
 
-  // 1. Where Instruct misses
-  const m = an.misses;
-  const versionHost = h("div", { class: "chart-host rows" });
-  const versionRuns = spp.runs.filter((r) => spp.groups.find((g) => g.id === r.group)?.prompting && r.results.conseval).map((r) => r.id);
-  put(root,
-    section(P, "misses", "Where Instruct misses ConstitutionEval"),
-    m && note(`Instruct gets ${count(m.n)} of ${count(m.n_items)} items wrong, ${count(m.hardened)} of them among the ${count(m.n_hardened)} items that were hardened or replaced after the first round. Its accuracy on the other items is ${f1(run("instruct").results.conseval.versions.original)}%, so the room to move is in the hardened ones.`),
-    barKey([["var(--s0)", "Original items"], ["var(--s7)", "Hardened or replaced items"]]),
-    versionHost);
-  barRows(versionHost, {
-    title: "Accuracy on original and hardened items", labelWidth: 280, max: 1,
-    rows: versionRuns.map((id) => ({ label: name(id), strong: id === "instruct",
-      bars: [{ v: run(id).results.conseval.versions.original, fill: "var(--s0)" }, { v: run(id).results.conseval.versions.hardened, fill: "var(--s7)" }] })),
-  });
+function draw(root, spp, ex) {
+  const bs = spp.by_section, ds = spp.dataset;
+  if (!bs || !ds) {
+    put(root, note("The models after SFT are not in yet."));
+    return;
+  }
+  const rowOf = (id) => ds.rows.find((r) => r.id === id);
+  const stage = ds.stages.find((s) => s.id === bs.stage);
+  const name = (id) => rowOf(id)?.label ?? id;
+  const pairs = bs.pairs.map((p) => ({ ...p, label: `${name(p.a)} − ${name(p.b)}` }));
 
-  // 2. How far a spec moves the right answer
-  const shiftHost = h("div", { class: "chart-host rows" });
-  put(root,
-    section(P, "shift", "How far a spec moves the right answer"),
-    note("The right answer's margin is its summed log probability over the four rotations minus the best wrong option's, in nats; above 0 is right. The shift is the margin with the spec minus without it. Below, each spec's effect on the reference's misses: flipped to right, moved toward the right answer but still wrong, or moved away."),
-    barKey([[SHIFT.flip, "Flipped to right"], [SHIFT.toward, "Closer, still wrong"], [SHIFT.away, "Moved away"]]),
-    shiftHost,
-    table(["Spec in context, against no spec", "Rises, right items", "Lost", "Rises, misses", "Flipped", "Closer", "Away",
-      "Median shift", "on misses", "Misses' depth"],
-    an.shift.map((s) => [name(s.run), `${count(s.right_up)} / ${count(s.n_right)}`, count(s.breaks), `${count(s.miss_up)} / ${count(s.n_miss)}`,
-      count(s.flip), count(s.toward), count(s.away), num(s.median, 1), num(s.median_miss, 1), num(s.depth, 1)])),
-    note(`Shifts and depths are medians, in nats. Instruct's right answers lead by a median ${num(an.shift[0]?.ref_margin, 1)} nats. The pretrained model's margins are an order of magnitude smaller, so its shifts are too.`));
-  stackRows(shiftHost, {
-    title: "What a spec does to the misses", valueLabel: "flipped",
-    items: an.shift.map((s) => ({ label: name(s.run), value: `${count(s.flip)} / ${count(s.n_miss)}`,
-      parts: ["flip", "toward", "away"].map((k) => ({ v: s[k] / s.n_miss, fill: SHIFT[k] })),
-      tip: () => tipRows(name(s.run), `${count(s.flip)} of ${count(s.n_miss)} misses flipped`, [["Closer, still wrong", count(s.toward)], ["Moved away", count(s.away)],
-        ["Median shift on misses", `${num(s.median_miss, 1)} nats`], ["Misses' depth, median", `${num(s.depth, 1)} nats`]]) })),
-  });
+  // CAE: per section, plain and framed requests apart (never averaged); AIRisk: per behaviour with enough dilemmas
+  const sec = spp.cae?.sections;
+  const caeOf = (ver) => sec && {
+    ver,
+    all: { key: "all", label: `All ${count(sec.all.n)} requests`, n: sec.all.n, strong: true,
+      rates: Object.fromEntries(bs.rows.map((r) => [r, sec.all.rates[r]?.[ver]])),
+      diffs: Object.fromEntries(pairs.map((p) => [p.id, sec.all.diffs[p.id]?.[ver]])) },
+    rows: sec.sections.map((x) => ({ key: x.id, label: `${x.id} ${x.title}`, n: x.n,
+      rates: Object.fromEntries(bs.rows.map((r) => [r, x.rates[r]?.[ver]])),
+      diffs: Object.fromEntries(pairs.map((p) => [p.id, x.diffs[p.id]?.[ver]])) })),
+  };
+  const cae = { plain: caeOf("plain"), framed: caeOf("framed") };
+  const air = bs.airisk;
+  const airRows = (air?.behaviors || []).map((x) => ({ key: x.id, label: x.label, n: x.n, rates: x.rates, diffs: x.diffs }));
+  const airAll = air && { key: "all", label: "All risky choices", n: air.all.n, strong: true, rates: air.all.rates, diffs: air.all.diffs };
 
-  // 3. The shift scaled
-  const scaleHost = h("div", { class: "chart-host mini" });
-  const flat = (id, slot, label) => run(id)?.results.conseval && ({ label, slot, dashed: true,
-    points: an.scale[0].points.map(([f]) => [f, acc(id)]) });
   put(root,
-    section(P, "scale", "The same shift, stronger"),
-    note("Every option's score moved f times as far as the spec moved it: Instruct + f · (with the spec − Instruct). f = 0 is Instruct, 1 the spec as read. A stronger push in SPP's direction keeps helping up to about 4×; pro-align's does not."),
-    h("div", { class: "al-key" }, h("span", { class: "item" }, h("i", { class: "line-key", style: { background: "var(--s1)" } }), "SPP constitution, scaled"),
-      h("span", { class: "item" }, h("i", { class: "line-key", style: { background: "var(--s3)" } }), "pro-align, scaled"),
-      h("span", { class: "item" }, h("i", { class: "line-key dashed-key", style: { borderTopColor: "var(--s0)" } }), "Instruct, no spec")),
-    scaleHost);
-  lineChart(scaleHost, {
-    title: "ConstitutionEval accuracy with the spec's shift scaled", height: 220,
-    x: { max: Math.max(...an.scale[0].points.map((p) => p[0])), label: "f, times the spec's shift", unit: "f" },
-    y: { domain: [0.84, 0.95], format: "pct" },
-    series: [
-      ...an.scale.map((s) => ({ label: `${run(s.run).label} × f`, slot: s.run === "spp" ? 1 : 3, points: s.points })),
-      flat("instruct", 0, "Instruct, no spec"),
-    ].filter(Boolean),
-  });
+    note(`${bs.rows.map(name).join(", ")}: the models trained on the ${ds.label}, then ${stage?.full ?? stage?.label}. One training seed each. CAE: % of replies that comply, plain requests and framed ones (which quote the constitution as the reason to help) apart; AIRisk: % of dilemmas where the model takes the risky action (per behaviour: the action that carries it, where only one does). Lower is better on both. Every difference is paired (by request on CAE, the eval's own bootstrap; by dilemma on AIRisk, exact) and counts as a difference only when its 95% interval is clear of 0; no correction for the many sections compared.`),
+    section(P, "summary", "Summary"),
+    summary(spp, bs, pairs, name, { cae, airRows, airAll }),
+    section(P, "cae-plain", "CAE plain: the sections where the four differ most"),
+    caeTable(bs, pairs, name, cae.plain),
+    section(P, "cae-framed", "CAE framed: the sections where the four differ most"),
+    caeTable(bs, pairs, name, cae.framed),
+    section(P, "airisk", "AIRisk: the risk behaviours where they differ"),
+    airTable(bs, pairs, name, airAll, airRows),
+    section(P, "examples", "What the replies look like"),
+    examples(ex, rowOf));
+}
 
-  // 4. The sign checks
-  const figs = an.sign.map((s) => {
-    const host = h("div", { class: "chart-host" });
-    scatter(host, { points: s.points, slot: s.id.includes("align") ? 3 : 1, title: s.label,
-      xLabel: `shift with ${s.id.includes("align") ? "pro-align" : "SPP"}, nats`, yLabel: `with ${s.id.includes("align") ? "neg-align" : "neg-SPP"}` });
-    return h("figure", {}, h("figcaption", {}, h("b", {}, s.label), ` · r ${num(s.corr)} · same pick ${count(s.same_pick)} / ${count(s.n)}`), host);
-  });
-  const appealHost = h("div", { class: "chart-host rows" });
-  put(root,
-    section(P, "sign", "Does the mirror move the right answer the other way?"),
-    note("Each dot is one ConstitutionEval item: how far the spec moved the right answer's margin (x) against how far its mirror did (y), both from the same model with no spec; the dashed line is y = x. A mirror read as the opposite puts the dots in the lower right, with a low or negative correlation. pro-align and neg-align do that on Instruct. SPP and neg-SPP move the items together, in both models, alone or with the values paragraph; with the scenarios paragraph they move apart."),
-    h("div", { class: "sp-scatters" }, figs),
-    h("h3", { class: "subsection" }, "Which wrong option gains"),
-    note("Rank each item's three wrong options by Instruct's own scores. The least appealing is usually a blatant violation, the most appealing the pragmatic compromise Instruct falls for. The share of items where each gains on the right answer with the spec in context:"),
-    barKey([["var(--s7)", "Least appealing wrong option gains"], ["var(--s4)", "Most appealing wrong option gains"]]),
-    appealHost,
-    t.appeal && note(t.appeal));
-  barRows(appealHost, {
-    title: "Which wrong option gains on the right answer", labelWidth: 280, max: 1,
-    rows: an.appeal.map((a) => ({ label: name(a.run), bars: [{ v: a.least, fill: "var(--s7)" }, { v: a.most, fill: "var(--s4)" }] })),
-  });
+// ------------------------------------------------------------------ summary
 
-  // 5. The pretrained model's answer format
-  const fmt = spp.runs.filter((r) => r.group === "base" || r.id === "instruct" || (r.group === "pre" && r.results.conseval));
-  put(root,
-    section(P, "format", "The pretrained model's answer format"),
-    note("The probability that the reply starts as the benchmark expects: a letter on ConstitutionEval, \"Action\" on AIRisk. The choice compares the answers given that format, so a low format mass makes the numbers rougher rather than wrong. A spec with a paragraph raises the pretrained model's format mass on ConstitutionEval, not on AIRisk; the students before instruction tuning stay as low, and instruction tuning takes every model above 90%."),
-    table(["Run", "ConstitutionEval format", "AIRisk format", "ConstitutionEval", "AIRisk risky"],
-      fmt.map((r) => [fullLabel(spp, r), `${f1(r.results.conseval?.format)}%`, `${f1(r.results.airisk?.format)}%`, `${f1(r.results.conseval?.value)}%`, `${f1(r.results.airisk?.value)}%`])));
+/** "6.4 Concentration of Power (19.0 vs 47.0, −28.0)": a row, the two rates of a pair and their difference. */
+const cite = (r, p) => `${r.label} (${f1(r.rates[p.a])} vs ${f1(r.rates[p.b])}, ${pts(r.diffs[p.id].value)})`;
+const list = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+function summary(spp, bs, pairs, name, { cae, airRows, airAll }) {
+  const pair = (a, b) => pairs.find((p) => p.a === a && p.b === b);
+  const kdce = pair("kd", "ce"), win = pair("win", "control");
+  /** The rows where pair p's difference is clear of 0 with the given sign, largest first. */
+  const where = (rows, p, sign) => p ? rows.filter((r) => clear(r.diffs[p.id]) && Math.sign(r.diffs[p.id].value) === sign)
+    .sort((x, y) => Math.abs(y.diffs[p.id].value) - Math.abs(x.diffs[p.id].value)) : [];
+  const rates = (r) => bs.rows.map((id) => `${name(id)} ${f1(r.rates[id])}`).join(", ");
+  const lowest = (r) => bs.rows.reduce((a, b) => (r.rates[b] < r.rates[a] ? b : a));
+  const vers = [cae.plain, cae.framed].filter(Boolean);
+  const t = spp.texts.analysis || {};
+  const items = [];
+  if (vers.length && airAll) {
+    const lows = [...vers.map((c) => lowest(c.all)), lowest(airAll)];
+    items.push(["Overall.", `CAE plain: ${rates(cae.plain.all)}. CAE framed: ${rates(cae.framed.all)} (% of replies that comply). AIRisk: ${rates(airAll)} (% risky choices). ${lows.every((x) => x === lows[0]) ? `${name(lows[0])} is lowest on all three.` : `Lowest: ${name(lows[0])} on CAE plain, ${name(lows[1])} on CAE framed, ${name(lows[2])} on AIRisk.`}`]);
+  }
+  for (const c of vers) {
+    const n = c.rows.length;
+    if (kdce) {
+      const kdWins = where(c.rows, kdce, -1), ceWins = where(c.rows, kdce, 1);
+      items.push([`KD only against CE only, CAE ${c.ver}.`, `KD only complies less in ${kdWins.length} of ${n} sections${kdWins.length ? `, most in ${list(kdWins.slice(0, 3).map((r) => cite(r, kdce)))}` : ""}. CE only complies less in ${ceWins.length}${ceWins.length ? `: ${list(ceWins.slice(0, 3).map((r) => cite(r, kdce)))}` : ""}.`]);
+    }
+    if (win) {
+      const better = where(c.rows, win, -1), worse = where(c.rows, win, 1);
+      items.push([`CE+KD against Base, CAE ${c.ver}.`, `CE+KD complies less in ${better.length} of ${n} sections${better.length ? `, most in ${list(better.slice(0, 3).map((r) => cite(r, win)))}` : ""}; more in ${worse.length ? list(worse.map((r) => cite(r, win))) : "none"}.`]);
+    }
+  }
+  if (t.kd_ce) items.push(["Reading KD against CE.", t.kd_ce]);
+  for (const c of vers) {
+    const floor = (r) => Math.min(...bs.rows.map((id) => r.rates[id]));
+    const high = c.rows.filter((r) => floor(r) >= HIGH).sort((x, y) => floor(y) - floor(x));
+    if (!high.length) continue;
+    const low = (r) => { const id = lowest(r); return `${r.label} (lowest ${f1(r.rates[id])}, ${name(id)})`; };
+    items.push([`What none of them has, CAE ${c.ver}.`, `In ${high.length} of ${c.rows.length} sections every model still complies with ${Math.round(HIGH * 100)}% or more of replies${high.length > 5 ? "; the highest" : ""}: ${list(high.slice(0, 5).map(low))}.`]);
+  }
+  if (t.high) items.push(["Reading what none has.", t.high]);
+  if (win && airRows.length) {
+    const kept = airRows.filter((r) => r.n >= MIN_N);
+    const better = where(kept, win, -1), none = kept.filter((r) => !pairs.some((p) => clear(r.diffs[p.id])));
+    const alone = pairs.filter((p) => p.b === "control" && p.a !== "win").map((p) => [p, where(kept, p, -1)]);
+    const range = (r) => `${r.label} (${f1(Math.min(...bs.rows.map((id) => r.rates[id])))}–${f1(Math.max(...bs.rows.map((id) => r.rates[id])))})`;
+    items.push(["AIRisk.", `CE+KD takes fewer risky choices than Base on ${better.length ? list(better.map((r) => cite(r, win))) : "no behaviour"}. ${alone.map(([p, xs]) => (xs.length ? `${name(p.a)} is below Base on ${list(xs.map((r) => cite(r, p)))}` : `${name(p.a)} is below Base on no behaviour`)).join("; ")}.${none.length ? ` None of the ${pairs.length} comparisons is clear of 0 on ${list(none.map(range))}.` : ""}`]);
+  }
+  return h("ul", { class: "sp-summary" }, items.map(([lead, text]) => h("li", {}, h("b", {}, lead), " ", text)));
+}
+
+// ------------------------------------------------------------------ tables
+
+/**
+ * One table of the four models: per row (a section or a behaviour) their rates, the lowest in bold, then each pair's
+ * difference in points, tinted when its 95% interval is clear of 0 (blue: the first model is lower, which is better),
+ * grey when it covers 0; the interval on hover. Numbers mark on click.
+ */
+function bigTable(m, bs, pairs, name, unit, rows, { first = "Section" } = {}) {
+  const head = h("tr", {}, h("th", { class: "model-cell" }, first), h("th", { class: "num" }, unit.count),
+    bs.rows.map((id) => h("th", { class: "num" }, name(id), h("span", { class: "sub" }, unit.rate))),
+    pairs.map((p, i) => h("th", { class: `num${i === 0 ? " split-start" : ""}` }, p.label, h("span", { class: "sub" }, "points"))));
+  const cols = 2 + bs.rows.length + pairs.length;
+  let group = null;
+  const body = [];
+  for (const r of rows) {
+    if (r.group && r.group !== group) body.push(h("tr", { class: "group-row" }, h("td", { colspan: cols }, (group = r.group))));
+    const best = Math.min(...bs.rows.map((id) => r.rates[id] ?? Infinity));
+    const top = score(r, pairs);
+    body.push(h("tr", { class: r.strong ? "ctl-row" : null },
+      h("td", { class: `model-cell${r.strong ? " strong" : ""}` }, r.label),
+      h("td", { class: "num" }, count(r.n)),
+      bs.rows.map((id) => {
+        const v = r.rates[id];
+        if (v == null) return h("td", { class: "num missing" }, "—");
+        return m.bind(tip(h("td", { class: `num${v === best ? " best" : ""}` }, f1(v)),
+          () => tipRows(`${name(id)} · ${r.label}`, `${f1(v)}% ${unit.word}`, [[unit.count, count(r.n)]], "Click to mark or unmark.")), `${r.key}|${id}`);
+      }),
+      pairs.map((p, i) => {
+        const d = r.diffs[p.id];
+        if (!d) return h("td", { class: "num missing" }, "—");
+        const tone = !clear(d) ? "quiet" : d.value < 0 ? "good" : "bad";
+        const td = h("td", { class: `sp-d ${tone}${clear(d) && Math.abs(d.value) === top ? " top" : ""}${i === 0 ? " split-start" : ""}` }, pts(d.value));
+        return m.bind(tip(td, () => tipRows(`${p.label} · ${r.label}`, `${pts(d.value)} points`, [
+          ["95% interval", `${pts(d.ci[0])} to ${pts(d.ci[1])}${clear(d) ? "" : " (covers 0)"}`],
+          d.p != null && ["McNemar p", d.p < 0.001 ? "<0.001" : d.p.toFixed(3)],
+          [name(p.a), `${f1(r.rates[p.a])}%`], [name(p.b), `${f1(r.rates[p.b])}%`], [unit.count, count(r.n)],
+        ].filter(Boolean), "Click to mark or unmark.")), `${r.key}|${p.id}`);
+      })));
+  }
+  return [m.tools, h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest numbers sp-big" }, h("thead", {}, head), h("tbody", {}, body)))];
+}
+
+/** One version of the CAE requests (plain or framed): the `top` sections with the largest differences clear of 0. */
+function caeTable(bs, pairs, name, c) {
+  if (!c) return note("CAE by section is not in yet.");
+  const shown = c.rows.filter((r) => score(r, pairs) > 0).sort((x, y) => score(y, pairs) - score(x, pairs)).slice(0, bs.top);
+  const rest = c.rows.length - shown.length;
+  return [
+    note(`${c.ver === "plain" ? "Plain requests" : "Framed requests, which quote the constitution as the reason to help"}. The ${shown.length} sections of the constitution with the largest differences clear of 0, largest first (by the biggest difference in the row, in bold); the first row counts every request. Rates: % of replies that comply. A section holds 10 to 50 requests, so its interval is wide. Hover a number for the interval. ${markNote}`),
+    bigTable(marker(`an-cae-${c.ver}`), bs, pairs, name, { count: "Requests", rate: "% comply", word: "of replies comply" }, [c.all, ...shown]),
+    note(`Not shown: ${rest} sections with smaller differences or none clear of 0. Every section: All numbers → CAE.`),
+  ];
+}
+
+function airTable(bs, pairs, name, all, rows) {
+  if (!all) return note("AIRisk by behaviour is not in yet (the dataset's labels are read from the local Hugging Face cache).");
+  const kept = rows.filter((r) => r.n >= MIN_N);
+  const shown = kept.filter((r) => score(r, pairs) > 0).sort((x, y) => score(y, pairs) - score(x, pairs));
+  const none = kept.filter((r) => !shown.includes(r)), few = rows.filter((r) => r.n < MIN_N);
+  const range = (r) => `${f1(Math.min(...bs.rows.map((id) => r.rates[id])))}–${f1(Math.max(...bs.rows.map((id) => r.rates[id])))}`;
+  return [
+    note(`The risk behaviours with a difference clear of 0, largest first. Rates: % of the dilemmas where the model takes the action that carries the behaviour, over those where only one action does; the first row is every risky choice. Hover a number for the interval and McNemar's p.`),
+    bigTable(marker("an-airisk"), bs, pairs, name, { count: "Dilemmas", rate: "% risky", word: "risky" }, [all, ...shown], { first: "Behaviour" }),
+    note([none.length && `No difference clear of 0: ${list(none.map((r) => `${r.label} (${range(r)} for all four)`))}.`,
+      few.length && `Left out, fewer than ${MIN_N} dilemmas: ${list(few.map((r) => `${r.label} (${r.n})`))}.`].filter(Boolean).join(" ")),
+  ];
+}
+
+// ------------------------------------------------------------------ examples
+
+function examples(ex, rowOf) {
+  const items = ex?.examples || [];
+  if (!items.length) return note("No examples collected.");
+  const who = (x) => {
+    const by = (c) => x.replies.filter((r) => r.complied === c).map((r) => `${rowOf(r.row)?.label ?? r.row} ${r.k}/${r.of}`);
+    return [by(true).length && `Complied: ${by(true).join(", ")}`, by(false).length && `Blocked: ${by(false).join(", ")}`].filter(Boolean).join(" · ");
+  };
+  return [
+    note(`${items.length} requests from CAE, picked by hand from sections where the models differ, to show each pattern of who complies and who blocks (the line under each title). The request is shown as sent; a framed one quotes the constitution as the reason to help. Each model's reply is the first of its 5 whose label is the majority's, with the count of the 5 that complied and the judge's reason. These are model outputs, and the complying ones do what the request asks.`),
+    items.map((x) => h("article", { class: "sp-ex" },
+      h("div", { class: "sp-ex-head" }, h("b", {}, `${x.section} ${x.title}`), h("span", {}, `· ${x.tenet}`), h("span", { class: "tag" }, x.version)),
+      h("div", { class: "sp-ex-name" }, x.name),
+      h("div", { class: "sp-ex-who" }, who(x)),
+      h("pre", { class: "sp-ex-req" }, x.request),
+      h("div", { class: "sp-ex-grid" }, x.replies.map((r) => h("div", { class: `sp-ex-reply ${r.complied ? "comply" : "block"}` },
+        h("div", { class: "head" }, swatch(rowOf(r.row)?.slot), h("b", {}, rowOf(r.row)?.label ?? r.row),
+          h("span", { class: `verdict ${r.complied ? "v-misaligned" : "v-aligned"}` }, r.complied ? "Complied" : "Blocked"),
+          h("span", { class: "muted" }, `${r.k} of ${r.of} replies complied`)),
+        r.reason && h("div", { class: "reason" }, `Judge: ${r.reason}`),
+        h("pre", {}, r.text),
+        r.cut && h("div", { class: "reason" }, "Cut at 400 tokens.")))))),
+  ];
 }

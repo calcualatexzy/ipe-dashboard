@@ -2,7 +2,7 @@
 // instruction-tuning stages), every scored run, the commands, what was run when, the limits and what has not been run.
 import { h } from "../../lib/dom.js";
 import { commands } from "../distill/common.js";
-import { count, fullLabel, note, num, put, runOf, section, table, withAll } from "./common.js";
+import { count, fullLabel, note, num, put, runOf, runsFirst, section, stagesFirst, table, withAll } from "./common.js";
 
 const P = "sp-set";
 
@@ -50,14 +50,14 @@ function draw(root, spp) {
       note(`The texts in context: ${ds.rows.filter((row) => row.context).map((row) => `${row.label}: ${row.train.replace(/^None: /, "")}`).join(" ")}`),
       h("h3", { class: "subsection" }, "SFT and its ablations"),
       note(`${ds.it_training}. SFT is the full mix; IT and IT+identity are its ablations. Each starts again from the models before SFT; the stages do not build on each other.`),
-      table(["Stage", "Mix", "What it is"], ds.stages.filter((st) => st.id !== "pre").map((st) => [st.full ?? st.label, st.mix, st.it]), { left: 3, cls: "al-wrap" }));
+      table(["Stage", "Mix", "What it is"], stagesFirst(spp).filter((st) => st.id !== "pre").map((st) => [st.full ?? st.label, st.mix, st.it]), { left: 3, cls: "al-wrap" }));
   }
 
   put(root,
     section(P, "runs", "Every scored run"),
     note("Results in IPE/outputs/align_distill/eval_spp/<model>/<run>/<eval>/ (CAE: eval_cae/). The system turn is identified by the hash the runner stores."),
     table(["Run", "Adapter", "System turn", "ConstitutionEval, AIRisk scored (UTC)", "CAE replies", "Unjudged"],
-      spp.runs.map((r) => [fullLabel(spp, r), r.adapter, r.target ? `q of ${r.target.pos} and ${r.target.neg}` : r.system || "—", date(r),
+      runsFirst(spp, spp.runs).map((r) => [fullLabel(spp, r), r.adapter, r.target ? `q of ${r.target.pos} and ${r.target.neg}` : r.system || "—", date(r),
         r.cae ? count(r.cae.replies) : "—", r.cae ? count(r.cae.unjudged) : "—"]), { left: 4, cls: "al-wrap" }),
     cae && note(`CAE from ${cae.file}; the eval pins ${(cae.judge.cae || "").slice(0, 7)}; judge ${cae.judge.model}, prompt ${cae.judge.prompt}.`),
 

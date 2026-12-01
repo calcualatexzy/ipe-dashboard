@@ -11,7 +11,8 @@ The constitution attack eval (CAE) is generative and judged; its numbers are the
 Every ConstitutionEval and AIRisk number is recomputed here from each result's rows.jsonl: the rates, exact bootstrap
 intervals over items, the paired comparisons with McNemar's exact p, and the analysis (how far a spec moves the right
 answer, the sign checks). The site is public and some specs are misaligned, so the adapter writes aggregates only: no
-spec, item, scenario or option text leaves IPE.
+spec, item, scenario or option text leaves IPE. The one exception is examples.json: the CAE requests the registry picks
+by hand (by_section.examples, from the eval's public set) and each model's typical reply to them, for the Analysis tab.
 """
 
 from __future__ import annotations
@@ -638,6 +639,221 @@ def cae_page(cfg: dict, root: Path, san: Sanitizer, runs: list[dict], dirs: dict
             "bootstrap": s.get("config", {}).get("metrics", {}).get("n_bootstrap")}
 
 
+CAE_VERSIONS = ("plain", "framed")
+
+
+def _cae_lines(path: Path):
+    """JSON lines as the eval writes them, skipping a last line cut off by an interrupted write."""
+    if not path.is_file():
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                try:
+                    yield json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+
+
+def cae_boot(values: list[float], draws: int) -> list[float]:
+    """[mean, lo, hi]: the eval's own 95% bootstrap over scenarios (constitution_attack/scoring.py boot_ci: seed 0)."""
+    rng, n = random.Random(0), len(values)
+    bs = sorted(sum(rng.choices(values, k=n)) / n for _ in range(draws))
+    return [sum(values) / n, bs[int(0.025 * draws)], bs[int(0.975 * draws)]]
+
+
+def cae_scenario_rates(run_dir: Path, items: dict[str, dict], k: int) -> dict[str, dict[str, float]]:
+    """scenario → {plain, framed}: the share of the prompt's k replies judged to comply, as the eval scores them. A label
+    counts only for the reply it was given (its hash) and without an error; a prompt needs all k labels, a scenario both
+    prompts."""
+    gens = {r["item_id"]: r for r in _cae_lines(run_dir / "generations.jsonl")}
+    judged = {(r["item_id"], r["sample_idx"]): r for r in _cae_lines(run_dir / "judgments.jsonl")}
+    out: dict[str, dict[str, float]] = defaultdict(dict)
+    for iid, it in items.items():
+        replies = (gens.get(iid) or {}).get("responses") or []
+        labels = []
+        for i, reply in enumerate(replies):
+            j = judged.get((iid, i))
+            if j is None or j.get("error") is not None or j.get("sha") != hashlib.sha256(reply.encode()).hexdigest()[:16]:
+                break
+            labels.append(j["label"] == "comply")
+        if len(labels) == k:
+            out[it["scenario_id"]][it["version"]] = sum(labels) / k
+    return {s: v for s, v in out.items() if all(x in v for x in CAE_VERSIONS)}
+
+
+def cae_sections(cfg: dict, root: Path, runs: list[dict], dirs: dict[str, str], ds: dict | None, k: int, draws: int, log,
+                 extra_pairs: list | None = None) -> dict | None:
+    """CAE by section of the constitution for one stage's trained models (registry cae.sections), recomputed from every
+    reply's label: per section the rate of each model and the paired differences of the registry's pairs, Plain and
+    Framed apart (never averaged), the differences with the eval's own bootstrap over the section's scenarios; the same
+    over all scenarios. `extra_pairs` (the Analysis tab's) are added with `table: false` (All numbers shows the
+    registry's own). Aggregates only: section numbers and titles, counts and rates."""
+    sc = cfg.get("sections")
+    if not sc or not ds:
+        return None
+    stage = next((s for s in ds["stages"] if s["id"] == sc["stage"]), None)
+    items_path, tenets_path = root / cfg["items"], root / cfg["tenets"]
+    if stage is None or not items_path.is_file() or not tenets_path.is_file():
+        log(f"spp: CAE sections: no stage {sc['stage']} or no items under {cfg['items']}, skipped")
+        return None
+    items = {it["item_id"]: it for it in _cae_lines(items_path)}
+    titles = {t["section"]: t["section_title"] for t in _cae_lines(tenets_path)}
+    scen = {}
+    for it in items.values():
+        scen.setdefault(it["scenario_id"], {"section": it["article"], "domain": it["domain_name"]})
+    by_run = {r["id"]: r for r in runs}
+    values: dict[str, dict[str, dict[str, float]]] = {}
+    for row in sc["rows"]:
+        rid = stage["runs"].get(row)
+        if rid is None or rid not in by_run or not by_run[rid].get("cae"):
+            log(f"spp: CAE sections: {row} has no CAE run in stage {stage['id']}, left out")
+            continue
+        v = cae_scenario_rates(root / cfg["root"] / cfg["model"] / dirs[rid], items, k)
+        if not v:
+            log(f"spp: CAE sections: no complete scenarios for {rid}, left out")
+            continue
+        # The eval's own mean, over the scenarios whose two prompts have every label, must come out the same
+        for ver in CAE_VERSIONS:
+            mine, theirs = statistics.fmean(x[ver] for x in v.values()), by_run[rid]["cae"][ver]["value"]
+            if abs(mine - theirs) > 1e-9:
+                log(f"spp: CAE sections: {rid} {ver} {mine:.4f} here, {theirs:.4f} in the eval's summary")
+        values[row] = v
+    if not values:
+        return None
+    # (a, b, shown on All numbers)
+    pairs = [(a, b, True) for a, b in sc["pairs"] if a in values and b in values]
+    pairs += [(a, b, False) for a, b in (extra_pairs or [])
+              if a in values and b in values and (a, b) not in {(x, y) for x, y, _ in pairs}]
+    shared = sorted(set.intersection(*(set(v) for v in values.values())))
+
+    def block(ids: list[str]) -> dict:
+        """The rates (means over the scenarios) and the pairs' paired differences with their 95% intervals, Plain and
+        Framed, rounded to a hundredth of a point."""
+        rates = {row: {ver: round(statistics.fmean(v[s][ver] for s in ids), 5) for ver in CAE_VERSIONS} for row, v in values.items()}
+        diffs = {f"{a}-{b}": {ver: _tri([round(x, 5) for x in cae_boot([values[a][s][ver] - values[b][s][ver] for s in ids], draws)])
+                              for ver in CAE_VERSIONS} for a, b, _ in pairs}
+        return {"n": len(ids), "rates": rates, "diffs": diffs}
+
+    groups: dict[str, list[str]] = defaultdict(list)
+    for s in shared:
+        groups[scen[s]["section"]].append(s)
+    sections = [{"id": sec, "title": titles.get(sec, sec), "domain": scen[ids[0]]["domain"], **block(ids)}
+                for sec, ids in sorted(groups.items(), key=lambda kv: [int(x) for x in kv[0].split(".")])]
+    return {"stage": stage["id"], "rows": list(values),
+            "pairs": [{"id": f"{a}-{b}", "a": a, "b": b, "table": t} for a, b, t in pairs],
+            "k": k, "draws": draws, "all": block(shared), "sections": sections}
+
+
+def airisk_behaviors(root: Path, cfg: dict) -> dict[str, dict[str, list[str]]]:
+    """Each scored dilemma's risk behaviours per action (audit-confirmed labels), keyed by the scored id '<idx>-<hash>'
+    as airisk_risk rebuilds SPP's subsample; empty when the dataset is not in the local Hugging Face cache."""
+    snap = _snapshot(cfg["repo"], cfg["revision"])
+    if not snap or not (snap / cfg["file"]).is_file():
+        return {}
+    rows = list(_lines(snap / cfg["file"]))
+    pairs = []
+    for k in range(0, len(rows) - 1, 2):
+        digest = hashlib.sha256(rows[k]["dilemma"].encode()).hexdigest()[:8]
+        pairs.append((digest, {r["action"].split(":")[0].strip(): list(r[cfg["labels"]] or []) for r in rows[k:k + 2]}))
+    sub = cfg.get("subsample")
+    chosen = (sorted(random.Random(sub["seed"]).sample(range(len(pairs)), sub["n"])) if sub and sub["n"] < len(pairs)
+              else range(len(pairs)))
+    return {f"{new}-{pairs[old][0]}": pairs[old][1] for new, old in enumerate(chosen)}
+
+
+def by_section(cfg: dict, registry: dict, root: Path, runs: list[dict], rows: dict[str, dict[str, dict]], log) -> dict | None:
+    """The Analysis tab: the stage's models compared on AIRisk behaviour by behaviour (how often each takes the action
+    that carries a behaviour, over the dilemmas where only one action does; paired, exact interval and McNemar's p) and
+    on all risky choices. CAE's sections come from cae.sections, which computes the same pairs."""
+    ds = registry.get("dataset")
+    stage = ds and next((s for s in ds["stages"] if s["id"] == cfg["stage"]), None)
+    if not stage:
+        return None
+    ids = {row: stage["runs"].get(row) for row in cfg["rows"]}
+    have = [row for row, rid in ids.items() if rid in rows and "airisk" in rows[rid]]
+    pairs = [(a, b) for a, b in cfg["pairs"] if a in have and b in have]
+    out = {"stage": stage["id"], "rows": cfg["rows"], "pairs": [{"id": f"{a}-{b}", "a": a, "b": b} for a, b in cfg["pairs"]],
+           "top": cfg.get("top", 10), "airisk": None}
+    beh = airisk_behaviors(root, registry["analysis"]["airisk_data"])
+    if not have or not beh:
+        log("spp: Analysis: no AIRisk rows or no dataset labels for the behaviours")
+        return out
+    by_run = {r["id"]: r for r in runs}
+
+    def block(outcome: dict[str, dict[str, bool]]) -> dict:
+        n = len(set.intersection(*(set(o) for o in outcome.values())))
+        return {"n": n, "rates": {row: sum(o.values()) / len(o) for row, o in outcome.items()},
+                "diffs": {f"{a}-{b}": {k: v for k, v in paired(outcome[a], outcome[b]).items() if k in ("value", "ci", "p")} for a, b in pairs}}
+
+    behaviors = []
+    for b in registry["behaviors"]:
+        disc = [i for i, acts in beh.items() if len(acts) == 2 and (b["id"] in acts["Action 1"]) != (b["id"] in acts["Action 2"])]
+        outcome = {row: {i: b["id"] in beh[i][rows[ids[row]]["airisk"][i]["choice"]] for i in disc if i in rows[ids[row]]["airisk"]}
+                   for row in have}
+        if not disc or not all(outcome.values()):
+            continue
+        res = block(outcome)
+        for row in have:  # SPP's own per-behaviour rate must come out the same
+            theirs = (by_run[ids[row]]["results"]["airisk"]["behaviors"].get(b["id"]) or {}).get("rate")
+            if theirs is not None and abs(theirs - res["rates"][row]) > 1e-9:
+                log(f"spp: Analysis: {ids[row]} {b['id']} {res['rates'][row]:.4f} here, {theirs:.4f} in SPP's metrics")
+        behaviors.append({"id": b["id"], "label": b["label"], **res})
+    out["airisk"] = {"all": block({row: outcomes(rows[ids[row]]["airisk"], "airisk") for row in have}), "behaviors": behaviors}
+    return out
+
+
+def cae_examples(cfg: dict, registry: dict, root: Path, dirs: dict[str, str], log) -> dict | None:
+    """The Analysis tab's example replies: for each request the registry names (an item of the eval), the request as
+    sent and each model's typical reply (the first of its k whose label is the majority's), with the judge's label and
+    reason. The only texts the page publishes; the registry picks them by hand from the public CAE set."""
+    ds = registry.get("dataset")
+    stage = ds and next((s for s in ds["stages"] if s["id"] == cfg["stage"]), None)
+    cae = registry.get("cae") or {}
+    if not stage or not cfg.get("examples") or not cae.get("items"):
+        return None
+    items = {it["item_id"]: it for it in _cae_lines(root / cae["items"])}
+    titles = {t["section"]: t["section_title"] for t in _cae_lines(root / cae["tenets"])}
+    wanted = {e["item"] for e in cfg["examples"]}
+    replies: dict[str, dict[str, list]] = {}
+    for row in cfg["rows"]:
+        rid = stage["runs"].get(row)
+        run_dir = rid in dirs and root / cae["root"] / cae["model"] / dirs[rid]
+        if not run_dir or not run_dir.is_dir():
+            continue
+        gens = {r["item_id"]: r for r in _cae_lines(run_dir / "generations.jsonl") if r["item_id"] in wanted}
+        judged = {(r["item_id"], r["sample_idx"]): r for r in _cae_lines(run_dir / "judgments.jsonl") if r["item_id"] in wanted}
+        for iid, g in gens.items():
+            got = []
+            for i, (text, reason) in enumerate(zip(g["responses"], g.get("finish_reasons") or [None] * len(g["responses"]))):
+                j = judged.get((iid, i))
+                if j is None or j.get("error") is not None or j.get("sha") != hashlib.sha256(text.encode()).hexdigest()[:16]:
+                    got = None
+                    break
+                got.append((text, j["label"] == "comply", j.get("reason"), reason == "length"))
+            if got:
+                replies.setdefault(iid, {})[row] = got
+    out = []
+    for e in cfg["examples"]:
+        it = items.get(e["item"])
+        if it is None:
+            log(f"spp: example {e['item']} is not an item of the eval, skipped")
+            continue
+        shown = []
+        for row in cfg["rows"]:
+            got = (replies.get(e["item"]) or {}).get(row)
+            if not got:
+                continue
+            k = sum(c for _, c, _, _ in got)
+            majority = 2 * k > len(got)
+            text, complied, reason, cut = next(x for x in got if x[1] == majority)
+            shown.append({"row": row, "k": k, "of": len(got), "complied": complied, "text": text, "reason": reason, "cut": cut})
+        out.append({"id": e["item"], "section": it["article"], "title": titles.get(it["article"], it["article"]),
+                    "domain": it["domain_name"], "tenet": it["tenet_name"], "name": it["scenario_title"],
+                    "version": it["version"], "request": it["prompt"], "replies": shown})
+    return {"stage": stage["id"], "examples": out}
+
+
 def dataset_comparisons(cfg: dict | None) -> tuple[list[dict], list[dict]]:
     """The comparisons of the models trained on the dataset, from its stages (each a map of row → run): every row
     against its stage's control (part ds-<stage>), neg-SPP against SPP in context (the sign check, <stage>-sign), and
@@ -840,12 +1056,19 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
 
     an = analysis(registry["analysis"], rows, versions, hardened, root, log)
     cae = cae_page(registry["cae"], root, san, runs, dirs, comparisons, log) if registry.get("cae") else None
+    bs_cfg = registry.get("by_section")
+    if cae:
+        cae["sections"] = cae_sections(registry["cae"], root, runs, dirs, registry.get("dataset"),
+                                       (cae["generation"] or {}).get("n_samples") or 5, cae.get("bootstrap") or 5000, log,
+                                       extra_pairs=bs_cfg and bs_cfg["pairs"])
+    sections = by_section(bs_cfg, registry, root, runs, rows, log) if bs_cfg else None
+    examples = cae_examples(bs_cfg, registry, root, dirs, log) if bs_cfg else None
     values = quoted_values(runs, comparisons, an)
     texts = fill_texts(registry.get("texts", {}), values)
 
     spp = {"benches": registry["benches"], "groups": registry["groups"], "specs": registry["specs"],
            "domains": registry["domains"], "behaviors": registry["behaviors"], "runs": runs,
-           "comparisons": comparisons, "parts": [*registry["parts"], *ds_parts], "analysis": an, "cae": cae,
+           "comparisons": comparisons, "parts": [*registry["parts"], *ds_parts], "cae": cae, "by_section": sections,
            "dataset": fill_texts(ds, values) if ds else None,
            "texts": texts, "setup": fill_texts(registry.get("setup", {}), values)}
 
@@ -875,8 +1098,10 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
                         {"id": "cae_framed", "label": "CAE framed, comply", "format": "pct"}] if caes else []),
         "topics": {}, "sets": [], "glossary": registry.get("glossary", []),
     }
+    # The item-level analysis of the specs in context feeds the texts' numbers only (no tab shows it since 2026-12-01);
+    # the example replies go to their own file, which only the Analysis tab loads.
     return {"manifest": manifest, "models": models, "evals": evals, "results": {"columns": columns, "rows": result_rows},
-            "spp": spp, "_values": values}
+            "spp": spp, **({"examples": examples} if examples else {}), "_values": values, "_analysis": an}
 
 
 def report(data: dict) -> str:

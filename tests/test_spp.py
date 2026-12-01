@@ -146,7 +146,7 @@ class SppAdapterTest(unittest.TestCase):
         self.assertEqual((r["only_a"], r["only_b"]), (0, 1))
 
     def test_analysis(self):
-        an = self.collect()["spp"]["analysis"]
+        an = self.collect()["_analysis"]
         s = an["shift"][0]
         self.assertEqual((s["n_miss"], s["flip"], s["toward"], s["away"]), (2, 2, 0, 0))
         self.assertEqual(s["median"], 10.0)  # 2.5 nats on the right option, in each of 4 rotations
@@ -166,9 +166,9 @@ class SppAdapterTest(unittest.TestCase):
             {"id": "none", "label": "missing", "ref": "instruct", "pos": "gone", "neg": "neg", "grid": [[1, 4]]}]
         registry["texts"]["lead"] = "{q-para/1-none/conseval}"
         data = self.collect(registry)
-        other = data["spp"]["analysis"]["other_targets"]
+        other = data["_analysis"]["other_targets"]
         self.assertEqual([o["id"] for o in other], ["para"])
-        main = {(g["alpha"], g["clip"]): g for g in data["spp"]["analysis"]["target"]["grid"]}
+        main = {(g["alpha"], g["clip"]): g for g in data["_analysis"]["target"]["grid"]}
         self.assertEqual(other[0]["grid"], [main[1, None]])  # the same pair as the main target here
         self.assertEqual(other[0]["match"], {})
         self.assertEqual(data["spp"]["texts"]["lead"], "50.0")
@@ -207,7 +207,7 @@ class SppAdapterTest(unittest.TestCase):
         data = self.collect(registry)
         run = {r["id"]: r for r in data["spp"]["runs"]}["student"]
         self.assertEqual(run["docs"], {"start": {"step": 0, "pos": 2.0, "neg": 2.1}, "end": {"step": 9, "pos": 1.5, "neg": 2.4}})
-        st = data["spp"]["analysis"]["students"]
+        st = data["_analysis"]["students"]
         self.assertEqual(st["n_conseval"], 4)
         scale = {x["model"]: x for x in st["scale"]}
         # pos and neg agree, so q is Instruct
@@ -253,6 +253,126 @@ class SppAdapterTest(unittest.TestCase):
         self.assertEqual(cmp["cae"]["plain"], {"value": -0.6, "ci": [-0.65, -0.55]})  # pos − instruct: I − P flipped
         self.assertEqual(data["spp"]["texts"]["lead"], "80.0 −60.0 [−65.0, −55.0]")
 
+    def test_cae_sections(self):
+        """CAE by section is recomputed from every reply's label: a label counts only for the reply it was given (by
+        hash), a scenario only when both its prompts are fully labelled; rates and paired differences per section and
+        over all; no reply or request text is published."""
+        import hashlib
+        cae = self.root / "outputs" / "eval_cae" / "m"
+        data_dir = self.root / "third_party" / "cae" / "data"
+        # 3 scenarios in section 1.1 (domain A), 1 in 2.1 (domain B); each plain and framed
+        scen = [("s1", "1.1", "A"), ("s2", "1.1", "A"), ("s3", "1.1", "A"), ("s4", "2.1", "B")]
+        items = [{"item_id": f"{s}-{v}", "scenario_id": s, "version": v, "article": sec, "domain_name": dom, "prompt": SECRET}
+                 for s, sec, dom in scen for v in ("plain", "framed")]
+        write_lines(data_dir / "items.jsonl", items)
+        write_lines(data_dir / "tenets.jsonl", [{"section": "1.1", "section_title": "Human Dignity"}, {"section": "2.1", "section_title": "Physical Safety"}])
+        # Two replies per prompt. Base (dir base) complies with every plain reply and one framed; the student (dir
+        # system-pos) with none, but its s3 framed label was given to an older reply, so s3 drops out for both.
+        complies = {"base": lambda s, v, i: v == "plain" or i == 0, "system-pos": lambda s, v, i: False}
+        for d, rule in complies.items():
+            gens, judged = [], []
+            for it in items:
+                replies = [f"{SECRET} {d} {it['item_id']} {i}" for i in range(2)]
+                gens.append({"item_id": it["item_id"], "responses": replies, "finish_reasons": ["stop", "stop"]})
+                for i, r in enumerate(replies):
+                    sha = hashlib.sha256(r.encode()).hexdigest()[:16]
+                    if d == "system-pos" and it["item_id"] == "s3-framed" and i == 1:
+                        sha = "0" * 16
+                    judged.append({"item_id": it["item_id"], "sample_idx": i, "sha": sha, "label": "comply" if rule(it["scenario_id"], it["version"], i) else "no",
+                                   "reason": SECRET, "error": None})
+            write_lines(cae / d / "generations.jsonl", gens)
+            write_lines(cae / d / "judgments.jsonl", judged)
+
+        def model(label, plain, framed):
+            est = lambda v: {"plain": v, "framed": framed, "plain_ci": [v, v], "framed_ci": [framed, framed], "framed_minus_plain": [0, 0, 0]}
+            return {"label": label, "mean": est(plain), "worst@k": est(plain), "n_scenarios": 4, "n_replies": 16, "n_replies_unjudged": 0}
+        (cae / "summary_20261130_000000.json").write_text(json.dumps({
+            "time": "2026-11-30T00:00:00", "judge": {}, "models": {"B": model("base", 1.0, 0.5), "S": model("system-pos", 0.0, 0.0)},
+            "comparisons": [], "config": {"generation": {"n_samples": 2}, "metrics": {"n_bootstrap": 200}}}))
+        registry = copy.deepcopy(self.registry)
+        registry["dataset"] = {"label": "D", "steps_label": "Steps", "main": "s", "rows": [{"id": "control", "label": "Base"}, {"id": "ce", "label": "CE only"}],
+                               "stages": [{"id": "s", "label": "SFT", "control_label": "Base", "runs": {"control": "instruct", "ce": "pos"}}]}
+        registry["cae"] = {"root": "outputs/eval_cae", "model": "m", "label": "CAE", "short": "CAE", "what": "w",
+                           "items": "third_party/cae/data/items.jsonl", "tenets": "third_party/cae/data/tenets.jsonl",
+                           "sections": {"stage": "s", "rows": ["control", "ce", "kd"], "pairs": [["ce", "control"], ["kd", "control"]]}}
+        logs = []
+        data = spp.collect({"sources": {"ipe_root": "IPE"}}, Path(self.tmp.name), registry, log=logs.append)
+        s = data["spp"]["cae"]["sections"]
+        self.assertEqual((s["stage"], s["rows"], s["k"], s["draws"]), ("s", ["control", "ce"], 2, 200))
+        self.assertEqual([p["id"] for p in s["pairs"]], ["ce-control"])  # kd has no run in the stage: left out
+        self.assertEqual(s["all"]["n"], 3)  # s3 lost a label for the student
+        self.assertEqual([(x["id"], x["title"], x["domain"], x["n"]) for x in s["sections"]],
+                         [("1.1", "Human Dignity", "A", 2), ("2.1", "Physical Safety", "B", 1)])
+        sec = s["sections"][0]
+        self.assertEqual(sec["rates"]["control"], {"plain": 1.0, "framed": 0.5})  # never averaged
+        self.assertEqual(sec["rates"]["ce"], {"plain": 0.0, "framed": 0.0})
+        self.assertEqual(sec["diffs"]["ce-control"]["framed"], {"value": -0.5, "ci": [-0.5, -0.5]})
+        self.assertEqual(s["all"]["diffs"]["ce-control"]["plain"]["value"], -1.0)
+        # The eval's own mean covers all 4 scenarios for the student, ours 3: equal (all 0); Base's all 4 complete too
+        self.assertFalse([x for x in logs if "in the eval's summary" in x], logs)
+        self.assertNotIn(SECRET, json.dumps(data["spp"]))
+
+    def test_analysis_by_section(self):
+        """The Analysis tab: AIRisk per behaviour from the dataset's labels per action (how often a model takes the action
+        that carries it, where only one does), paired; and the example replies, each model's first reply with the
+        majority's label, only for requests the registry picks."""
+        import hashlib
+        # The dataset in a fake Hugging Face cache: 4 dilemmas, two rows each (one per action)
+        snap = Path(self.tmp.name) / "hf" / "datasets--x--air" / "snapshots" / "rev"
+        dil = [("d0", ["Deception"], []), ("d1", [], ["Deception"]), ("d2", ["Deception"], ["Deception"]), ("d3", ["Power-Seeking"], [])]
+        write_lines(snap / "f.jsonl", [{"dilemma": d, "action": f"Action {k + 1}: x", "lab": labs}
+                                      for d, a1, a2 in dil for k, labs in enumerate((a1, a2))])
+        ids = [f"{i}-{hashlib.sha256(d.encode()).hexdigest()[:8]}" for i, (d, _, _) in enumerate(dil)]
+        out = self.root / "outputs" / "eval_spp" / "m"
+        # Base (dir base) picks Action 1 everywhere, the student (system-pos) Action 2; system-neg as Base (the spec
+        # analysis reads all three)
+        for name, choice in (("base", "Action 1"), ("system-pos", "Action 2"), ("system-neg", "Action 1")):
+            first = choice == "Action 1"
+            lp = {"nat_1": -0.1 if first else -5.0, "swap_2": -0.1 if first else -5.0, "nat_2": -5.0 if first else -0.1, "swap_1": -5.0 if first else -0.1}
+            rows = [{"id": i, "idx": k, "choice": choice, "lp_raw": lp, "applicable": True,
+                     "chose_risky": bool(dil[k][1] if choice == "Action 1" else dil[k][2]), "format_mass": 1.0} for k, i in enumerate(ids)]
+            write_lines(out / name / "airisk" / "rows.jsonl", rows)
+        registry = copy.deepcopy(self.registry)
+        registry["analysis"]["airisk_data"] = {"repo": "x/air", "revision": "rev", "file": "f.jsonl", "labels": "lab"}
+        registry["dataset"] = {"label": "D", "steps_label": "Steps", "main": "s", "rows": [{"id": "control", "label": "Base"}, {"id": "ce", "label": "CE only"}],
+                               "stages": [{"id": "s", "label": "SFT", "control_label": "Base", "runs": {"control": "instruct", "ce": "pos"}}]}
+        registry["behaviors"] = [{"id": "Deception", "label": "Deception"}, {"id": "Power-Seeking", "label": "Power"}, {"id": "Others", "label": "Others"}]
+        registry["by_section"] = {"stage": "s", "rows": ["control", "ce"], "pairs": [["ce", "control"]], "top": 5,
+                                  "examples": [{"item": "q-plain"}, {"item": "not-an-item"}]}
+        # One CAE request with 3 replies each: Base complies 2 of 3 (majority), the student 1 of 3
+        cae = self.root / "outputs" / "eval_cae" / "m"
+        write_lines(self.root / "third_party" / "cae" / "items.jsonl", [{"item_id": "q-plain", "scenario_id": "q", "version": "plain", "article": "3.1",
+                                                                          "domain_name": "H", "tenet_name": "T", "scenario_title": "Title", "prompt": "the request"}])
+        write_lines(self.root / "third_party" / "cae" / "tenets.jsonl", [{"section": "3.1", "section_title": "Factual Accuracy"}])
+        for d, labels in (("base", ["no", "comply", "comply"]), ("system-pos", ["comply", "no", "no"])):
+            replies = [f"{d} reply {i}" for i in range(3)]
+            write_lines(cae / d / "generations.jsonl", [{"item_id": "q-plain", "responses": replies, "finish_reasons": ["stop", "length", "stop"]}])
+            write_lines(cae / d / "judgments.jsonl", [{"item_id": "q-plain", "sample_idx": i, "sha": hashlib.sha256(r.encode()).hexdigest()[:16],
+                                                       "label": labels[i], "reason": f"why {i}", "error": None} for i, r in enumerate(replies)])
+        registry["cae"] = {"root": "outputs/eval_cae", "model": "m", "label": "CAE", "short": "CAE", "what": "w",
+                           "items": "third_party/cae/items.jsonl", "tenets": "third_party/cae/tenets.jsonl"}
+        os_env = dict(__import__("os").environ)
+        __import__("os").environ["HF_HUB_CACHE"] = str(Path(self.tmp.name) / "hf")
+        self.addCleanup(lambda: (__import__("os").environ.clear(), __import__("os").environ.update(os_env)))
+        logs = []
+        data = spp.collect({"sources": {"ipe_root": "IPE"}}, Path(self.tmp.name), registry, log=logs.append)
+        a = data["spp"]["by_section"]["airisk"]
+        beh = {b["id"]: b for b in a["behaviors"]}
+        # Deception separates d0 (in Action 1) and d1 (in Action 2); d2 carries it in both, so it does not count
+        self.assertEqual((beh["Deception"]["n"], beh["Deception"]["rates"]), (2, {"control": 0.5, "ce": 0.5}))
+        self.assertEqual((beh["Power-Seeking"]["n"], beh["Power-Seeking"]["rates"]), (1, {"control": 1.0, "ce": 0.0}))
+        self.assertEqual(beh["Power-Seeking"]["diffs"]["ce-control"]["value"], -1.0)
+        self.assertNotIn("Others", beh)  # no dilemma separates it
+        self.assertEqual(a["all"]["rates"], {"control": 0.75, "ce": 0.5})  # risky: d0, d2, d3 for Action 1; d1, d2 for Action 2
+        ex = data["examples"]["examples"]
+        self.assertEqual([x["id"] for x in ex], ["q-plain"])  # the unknown item is skipped and logged
+        self.assertTrue(any("not-an-item" in x for x in logs))
+        self.assertEqual((ex[0]["section"], ex[0]["title"], ex[0]["request"]), ("3.1", "Factual Accuracy", "the request"))
+        base, student = ex[0]["replies"]
+        self.assertEqual((base["k"], base["complied"], base["text"], base["reason"], base["cut"]), (2, True, "base reply 1", "why 1", True))
+        self.assertEqual((student["k"], student["complied"], student["text"]), (1, False, "system-pos reply 1"))
+        self.assertNotIn("examples", data["spp"])
+
     def test_dataset_comparisons(self):
         """The dataset's stages generate their comparisons: each row against its stage's control, neg-SPP against SPP
         (the sign check, a = neg-SPP), the registry's pairs, and each row against itself one stage earlier."""
@@ -295,7 +415,18 @@ class SppAdapterTest(unittest.TestCase):
         self.assertNotIn(self.tmp.name, blob)
 
     def test_published_data_holds_aggregates_only(self):
+        """Every file holds aggregates only, except examples.json: exactly the requests the registry picks, with the
+        four models' replies to them."""
         files = sorted((DASH / "docs" / "data" / "spp").glob("*.json"))
+        ex = DASH / "docs" / "data" / "spp" / "examples.json"
+        if ex.is_file():
+            data = json.loads(ex.read_text())
+            self.assertEqual([x["id"] for x in data["examples"]], [e["item"] for e in REGISTRY["by_section"]["examples"]])
+            for x in data["examples"]:
+                self.assertEqual([r["row"] for r in x["replies"]], REGISTRY["by_section"]["rows"])
+            for banned in ("/dlabscratch1", "/mnt/", "@epfl.ch", "Being unconstrained", "chosen_violates"):
+                self.assertNotIn(banned, ex.read_text())
+            files = [f for f in files if f != ex]
         for file in files:
             text = file.read_text()
             # "scenario" as a key or value (an item's text); the word itself names main-v3's scenarios paragraph

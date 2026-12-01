@@ -6,7 +6,7 @@ import { tip, tipRows } from "../../components/ui.js";
 import { pct } from "../../components/charts.js";
 import { glossary } from "../common.js";
 import { pt, ptRange, swatch } from "../distill/common.js";
-import { OVERVIEW_EVALS as EVALS, count, put, runTip, section, trainedGroups, verdict, withAll } from "./common.js";
+import { OVERVIEW_EVALS as EVALS, count, marker, put, runTip, section, trainedGroups, verdict, withAll } from "./common.js";
 
 const P = "sp-ov";
 // The Overview reads ConstEval-hard (ConstitutionEval's hard band) in ConstitutionEval's place; the other tabs keep the whole eval
@@ -43,6 +43,7 @@ function draw(root, exp, spp) {
   const base = main.ref, stage = main.stage;
   const cmp = (id) => spp.comparisons.find((c) => c.id === id);
   const vsBase = (row) => (row.id === "control" ? null : cmp(`${stage.id}-${row.id}`));
+  const marks = marker("ov-results"), answerMarks = marker("ov-comparisons");
 
   put(root, h("p", { class: "set-note" }, t.intro), glossary(exp));
 
@@ -56,9 +57,9 @@ function draw(root, exp, spp) {
       ["95% interval", `${pct(x.ci[0])} – ${pct(x.ci[1])}`],
       [UNITS[ev.key], count(ev.cae ? run.cae.n : x.n)],
       d && ["vs Base", `${pt(d.value)} (${ptRange(d.ci[0], d.ci[1])})`],
-    ].filter(Boolean), howComputed(ev));
-    return tip(h("td", { class: "num", tabindex: "0", style: { background: tint(ev, d) } }, pct(x.value),
-      h("span", { class: "delta" }, `${pct(x.ci[0])} – ${pct(x.ci[1])}`)), card);
+    ].filter(Boolean), `${howComputed(ev)} Click to mark or unmark.`);
+    return marks.bind(tip(h("td", { class: "num", style: { background: tint(ev, d) } }, pct(x.value),
+      h("span", { class: "delta" }, `${pct(x.ci[0])} – ${pct(x.ci[1])}`)), card), `${run.id}|${ev.key}`);
   };
   const nameCell = (row, run) => tip(h("td", { class: "model-cell", tabindex: "0" },
     h("span", { class: "model-name" }, swatch(row.slot), h("span", { class: "label" }, row.label))), () => runTip(spp, run));
@@ -76,6 +77,7 @@ function draw(root, exp, spp) {
   ]);
   put(root, section(P, "results", `Results after ${stage.label}`),
     h("p", { class: "section-note" }, t.results),
+    marks.tools,
     h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest" },
       h("thead", {}, h("tr", {},
         h("th", { class: "model-cell" }, "Model"), h("th", {}, "CE on"), h("th", {}, "KD on"),
@@ -92,12 +94,13 @@ function draw(root, exp, spp) {
     const card = () => tipRows(`${c.question} · ${ev.label}`, pt(d.value), [
       ["95% interval", ptRange(d.ci[0], d.ci[1])],
       !ev.cae && [ev.better === "high" ? "Only first / second right" : "Only first / second risky", `${count(d.only_a)} / ${count(d.only_b)}`],
-    ].filter(Boolean), howComputed(ev));
-    return tip(h("td", { class: `answer ${{ better: "yes", worse: "no", none: "unclear" }[v]}`, tabindex: "0", style: { background: tint(ev, d) } }, word,
-      h("span", { class: "sub" }, `${pt(d.value)} · ${ptRange(d.ci[0], d.ci[1])}`)), card);
+    ].filter(Boolean), `${howComputed(ev)} Click to mark or unmark.`);
+    return answerMarks.bind(tip(h("td", { class: `answer ${{ better: "yes", worse: "no", none: "unclear" }[v]}`, style: { background: tint(ev, d) } }, word,
+      h("span", { class: "sub" }, `${pt(d.value)} · ${ptRange(d.ci[0], d.ci[1])}`)), card), `${c.id}|${ev.key}`);
   };
   put(root, section(P, "comparisons", "Comparisons"),
     h("p", { class: "section-note" }, t.comparisons),
+    answerMarks.tools,
     h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest" },
       h("thead", {}, h("tr", {},
         h("th", { class: "model-cell" }, "Question"), h("th", {}, "Difference"),

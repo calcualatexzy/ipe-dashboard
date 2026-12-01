@@ -27,7 +27,6 @@ import * as sOverview from "./views/spp/overview.js";
 import * as sAblations from "./views/spp/ablations.js";
 import * as sSpecs from "./views/spp/specs.js";
 import * as sNumbers from "./views/spp/numbers.js";
-import * as sComparisons from "./views/spp/comparisons.js";
 import * as sAnalysis from "./views/spp/analysis.js";
 import * as sSetup from "./views/spp/setup.js";
 
@@ -59,11 +58,11 @@ const EXPERIMENT_VIEWS = {
     { id: "teacher", label: "Teacher", mod: aTeacher }, { id: "training", label: "Training", mod: aTraining },
     { id: "log", label: "What was run", mod: aLog }],
   // Aggregates only, as align: Overview (the models trained on the SPP constitution dataset, after SFT), the SFT
-  // ablations, every spec in context, every number, the paired comparisons, the item-level analysis of the specs in
-  // context, and how it was run. The evals sit side by side, in one order, on every tab.
+  // ablations, every spec in context, every number, the four models after SFT compared section by section (with
+  // example CAE replies, the one text the page shows), and how it was run.
   spp: [{ id: "overview", label: "Overview", mod: sOverview }, { id: "ablations", label: "SFT ablations", mod: sAblations },
     { id: "specs", label: "Specs in context", mod: sSpecs }, { id: "numbers", label: "All numbers", mod: sNumbers },
-    { id: "comparisons", label: "Comparisons", mod: sComparisons }, { id: "analysis", label: "Analysis", mod: sAnalysis },
+    { id: "analysis", label: "Analysis", mod: sAnalysis },
     { id: "setup", label: "Setup", mod: sSetup }],
 };
 // Params that carry across tabs; view-specific ones (sort, ref, cfg…) are dropped on switch.
