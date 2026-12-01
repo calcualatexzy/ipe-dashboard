@@ -21,8 +21,8 @@ trained names its sweep (outputs/msm/ablate/<sweep>/).
 
 Besides the shared parts it writes conditions.json (the conditions, optimizers, teachers and comparisons, every distillation run
 with its diagnostics and curves, its AFT runs, each model's per-question eval outcomes, and the newest coherence check of
-IPE/msm/eval_coherence.py: the Overview and Training tabs),
-data.json (how the minimal pairs are built: the Data tab), teacher.json (the probes and teacher caches) and
+IPE/msm/eval_coherence.py: the Overview, Formula and Training tabs),
+data.json (how the minimal pairs are built: the Data tab, and the Formula tab's example pair), teacher.json (the probes and teacher caches) and
 analysis.json (the teacher caches read crosswise, own spec against cross spec: the Analysis tab).
 """
 
@@ -1059,8 +1059,11 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     conditions = {
         "flow": reg.get("flow", []),
         # A condition's `models` use the launcher's optimizer, teacher and torch; its `variants` are the same preset
-        # with another OPTIMIZER= or TEACHER=, or trained in another torch.
-        "conditions": [{**{k: c.get(k) for k in ("id", "preset", "label", "contrast", "ce", "kd", "text")}, "slot": c.get("color", 0),
+        # with another OPTIMIZER= or TEACHER=, or trained in another torch. `reference` (mirror, neutral or none; None
+        # without KD) and `direction` name its reward on the Formula tab; `overview` false keeps it off the Overview.
+        "conditions": [{**{k: c.get(k) for k in ("id", "preset", "label", "contrast", "ce", "kd", "text")},
+                        "reference": (c.get("match") or {}).get("reference"), "direction": (c.get("match") or {}).get("direction"),
+                        "overview": c.get("overview", True), "slot": c.get("color", 0),
                         "runs": [r["id"] for r in runs if r["condition"] == c["id"]],
                         "models": [m["id"] for m in models if m["method"] == c["id"] and default(m)],
                         "variants": [m["id"] for m in models if m["method"] == c["id"] and not default(m)]} for c in conds.values()],

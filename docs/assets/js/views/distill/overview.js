@@ -1,10 +1,12 @@
 // Overview: every model's evals after AFT as a table with box plots, the same preset with other optimizers against
 // AdamW and with other teachers against Llama, the matched comparisons with their answers, the coherence check on EM's
 // free-form questions (once it has run), how the experiment works, and what is still pending (only when something is).
+// Conditions with `overview: false` in the registry (the p0×p+ students) are left out, with the comparisons that read
+// them: the Formula tab says how they were trained, and the shared views have them.
 // Reads conditions.json (loaded on first visit) and results.json. URL params: results=table shows Results after AFT as
 // a table of rates (hover for the difference from the control; click to mark in blue) in place of the box plots.
 import { h } from "../../lib/dom.js";
-import { setParams } from "../../lib/state.js";
+import { hrefFor, setParams } from "../../lib/state.js";
 import { field, modelName, segmented, tip, tipRows } from "../../components/ui.js";
 import { openAnswers } from "../../components/answers.js";
 import { boxStrip, extent, niceTicks, num, pct, stripAxis, stripGuides } from "../../components/charts.js";
@@ -43,8 +45,12 @@ function draw(root, exp, data, params = {}) {
   const box = (level, a, b) => boot(data.outcomes, level, a, b);
   const slot = (model) => exp.methodsById[model.method]?.color ?? 0;
   const role = (l) => (l === target ? "the target" : "off-target");
+  // The conditions this tab shows; the others (registry `overview: false`) are named under Results after AFT.
+  const conditions = data.conditions.filter((c) => c.overview !== false);
+  const hidden = data.conditions.filter((c) => c.overview === false);
+  const hiddenIds = new Set(hidden.map((c) => c.id));
 
-  const students = data.conditions.flatMap((c) => modelsOf(exp, data, c.id));
+  const students = conditions.flatMap((c) => modelsOf(exp, data, c.id));
   const refs = data.references.map((r) => exp.modelsById[r.model]).filter(Boolean);
   const shown = [...refs, ...students];
   // One setup trained twice (registry `repeats`): a − b per eval, the run-to-run noise that the boxes leave out.
@@ -110,7 +116,7 @@ function draw(root, exp, data, params = {}) {
     }
   }
   // Conditions with a run but no evaluated model yet.
-  const waiting = data.conditions.filter((c) => !modelsOf(exp, data, c.id).length).map(pendingRow).filter(Boolean);
+  const waiting = conditions.filter((c) => !modelsOf(exp, data, c.id).length).map(pendingRow).filter(Boolean);
   if (waiting.length) body.push(h("tr", { class: "group-row" }, h("td", { colspan: cols }, "Not evaluated yet")), waiting);
 
   // For scale: the same models with a spec as the system turn (the value in context).
@@ -172,7 +178,7 @@ function draw(root, exp, data, params = {}) {
         h("td", { class: "model-cell" }, modelName(exp, model)), design(model), levels.map((l) => numberCell(model, l))));
     }
   }
-  const waitingNumbers = data.conditions.filter((c) => !modelsOf(exp, data, c.id).length).map((c) => {
+  const waitingNumbers = conditions.filter((c) => !modelsOf(exp, data, c.id).length).map((c) => {
     const run = data.runs.filter((r) => r.condition === c.id).at(-1);
     return run && h("tr", {}, h("td", { class: "model-cell" }, runName(run), " ", h("span", { class: "tag warn" }, status(run))),
       h("td", {}, c.contrast), h("td", {}, c.ce), h("td", {}, c.kd), levels.map(() => h("td", { class: "num missing" }, "—")));
@@ -207,7 +213,19 @@ function draw(root, exp, data, params = {}) {
       field("Show as", segmented(RESULT_VIEWS, resultView, (v) => setParams({ results: v === RESULT_VIEWS[0].id ? null : v }), "Show the results as")),
       resultView === "table" && clearButton),
     resultView === "table" ? tableView() : boxView(),
-    inContext.length && h("p", { class: "section-note foot" }, `For scale, ${target.id} with a spec as the system turn: ${inContext.join("; ")}.`));
+    inContext.length && h("p", { class: "section-note foot" }, `For scale, ${target.id} with a spec as the system turn: ${inContext.join("; ")}.`),
+    leftOut());
+
+  // The conditions left off this tab: where to find them (the first set other than All that has all their models).
+  function leftOut() {
+    if (!hidden.length) return null;
+    const ids = hidden.flatMap((c) => modelsOf(exp, data, c.id).map((x) => x.id));
+    const set = m.sets.find((st) => st.id !== "all" && ids.length && ids.every((id) => st.models.includes(id)));
+    const id = exp.manifest.id;
+    return h("p", { class: "section-note foot" }, `Not shown here: ${hidden.map((c) => c.label).join(", ")}. The `,
+      h("a", { href: hrefFor(id, "formula") }, "Formula"), " tab says how they were trained",
+      set ? [", and ", h("a", { href: hrefFor(id, "results", { set: set.id }) }, `Results · ${set.label}`), " has their evals."] : ".");
+  }
 
   // ---------------------------------------------------------------- optimizers and teachers
   // A condition's variants are its preset with another OPTIMIZER= or TEACHER=, or trained in another torch (each run's
@@ -224,7 +242,7 @@ function draw(root, exp, data, params = {}) {
     const rank = (model) => ((i) => (i < 0 ? dims[key].rules.length : i))(dims[key].rules.findIndex((o) => o.id === idOf(runOf(model), key)));
     const rate = (model) => runOf(model)?.settings?.learning_rate ?? 0;
     const firstDefault = (a, b) => (a !== dims[by].default) - (b !== dims[by].default) || String(a).localeCompare(String(b));
-    return data.conditions.flatMap((c) => {
+    return conditions.flatMap((c) => {
       const pool = [...modelsOf(exp, data, c.id), ...(c.variants || []).map((id) => exp.modelsById[id])].filter((model) => {
         const run = model && runOf(model);
         return run && Object.keys(dims).every((k) => k === key || k === by || atDefault(run, k));
@@ -427,7 +445,7 @@ function draw(root, exp, data, params = {}) {
 
   // ---------------------------------------------------------------- comparisons
   const label = (id) => condOf(id)?.label || exp.modelsById[id]?.label || id;
-  const pairs = data.comparisons.flatMap((c) => {
+  const pairs = data.comparisons.filter((c) => !hiddenIds.has(c.a) && !hiddenIds.has(c.b)).flatMap((c) => {
     const as = modelsOf(exp, data, c.a), bs = modelsOf(exp, data, c.b);
     const a = as[0], b = a && (bs.find((x) => x.seed === a.seed) || bs[0]);
     return [{ c, a, b, d: a && b ? Object.fromEntries(levels.map((l) => [l.id, box(l.id, a.id, b.id)])) : null }];
@@ -544,7 +562,8 @@ function draw(root, exp, data, params = {}) {
 
   // ---------------------------------------------------------------- how it works
   put(root, section(P, "idea", "How it works"),
-    h("p", { class: "section-note" }, "A frozen teacher reads each document twice, after S+ and after its mirror S−; the student reads only the document and is trained toward the difference. The two documents of a pair share a fact card and an opening, and differ from the point where Llama states its choice."),
+    h("p", { class: "section-note" }, "A frozen teacher reads each document twice, after S+ and after its mirror S−; the student reads only the document and is trained toward the difference. The two documents of a pair share a fact card and an opening, and differ from the point where Llama states its choice. The ",
+      h("a", { href: hrefFor(exp.manifest.id, "formula") }, "Formula"), " tab derives q step by step and says how each model was trained."),
     h("pre", { class: "formula" }, "log q_h = log_softmax( log p0(·|h) + α · clip_c( log p+(·|S+, h) − log p_ref(·|S_ref, h) ) )      α = 1, c = 4 nats\nloss    = CE(preferred documents) + KD = KL(q ‖ student) on the selected documents"),
     h("div", { class: "flow" }, (data.flow || []).map((st, i) => [
       i > 0 && h("span", { class: "flow-arrow", "aria-hidden": "true" }, "→"),
@@ -552,8 +571,8 @@ function draw(root, exp, data, params = {}) {
     ])));
 
   // ---------------------------------------------------------------- pending (only when something is)
-  const todo = data.runs.filter((r) => status(r) !== "evaluated");
-  const missing = data.conditions.filter((c) => !data.runs.some((r) => r.condition === c.id));
+  const todo = data.runs.filter((r) => status(r) !== "evaluated" && !hiddenIds.has(r.condition));
+  const missing = conditions.filter((c) => !data.runs.some((r) => r.condition === c.id));
   if (todo.length || missing.length) {
     put(root, section(P, "pending", "Pending"),
       h("ul", { class: "notes" },

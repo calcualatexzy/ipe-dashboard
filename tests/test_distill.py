@@ -371,6 +371,12 @@ class DistillAdapterTest(unittest.TestCase):
         conds = {c["id"]: c for c in self.data["conditions"]["conditions"]}
         self.assertEqual((conds["kd_only_product"]["models"], conds["kd_only_product"]["variants"]), (["kd_only_product"], []))
         self.assertEqual(conds["kd_only"]["models"], ["kd_only"])
+        # The Formula tab reads each condition's reward from its match; the Overview leaves the product students out.
+        self.assertEqual({k: conds["kd_only_product"][k] for k in ("reference", "direction", "overview")},
+                         {"reference": "none", "direction": "affordability", "overview": False})
+        self.assertEqual({k: conds["kd_only"][k] for k in ("reference", "direction", "overview")},
+                         {"reference": "mirror", "direction": "affordability", "overview": True})
+        self.assertEqual((conds["ce_only"]["reference"], conds["full_expensive"]["direction"]), (None, "expensive"))
         # Its set reads it against the mirror's presets and AFT alone; the ablations set leaves it out.
         sets = {s["id"]: s for s in self.data["manifest"]["sets"]}
         self.assertEqual((sets["product"]["models"], sets["product"]["baseline"]),

@@ -37,6 +37,8 @@ references:
 # config and cache (direction, reference, kd: KD weight > 0, ce: CE weight > 0, kd_documents); the first match names the
 # run's condition.
 # `color` is a categorical slot (1-8); references other than MSM stay grey. `group` is the row group (`groups`).
+# `overview: false` leaves a condition off the Overview, with the comparisons that read it; it stays on the Formula tab
+# (how each model was trained) and in the shared views.
 # Thirteen conditions share the eight slots: KD only shares Full · expensive's, KD only · expensive and Pos KD only · p0×p+
 # Neg KD's, Full · p0×p+ CE only's, KD only · p0×p+ CE only · expensive's and Pos KD · p0×p+ Pos KD · neutral ref's:
 # conditions that no set but All shows together.
@@ -110,6 +112,7 @@ conditions:
     kd: both
     color: 2
     group: aff
+    overview: false
     text: "The Full preset with the product teacher: q ∝ p0 · p+, the IT teacher after S+ multiplied into p0 with nothing to divide by (no S−, no clip). Everything the specs share stays in q, and where p+ agrees with p0 q is p0 squared."
   - id: kd_only_product
     preset: "kd_only REFERENCE=none"
@@ -120,6 +123,7 @@ conditions:
     kd: both
     color: 6
     group: aff
+    overview: false
     text: "KD only toward the product teacher q ∝ p0 · p+ (no S−, no clip): the teacher's signal alone, without the mirror's contrast."
   - id: positive_product
     preset: "full REFERENCE=none KD_DOCUMENTS=pos"
@@ -130,6 +134,7 @@ conditions:
     kd: pos
     color: 3
     group: aff
+    overview: false
     text: "Pos KD with the product teacher: CE and KD on the pos documents only, so the neg documents are never trained on. Matched to Pos KD in everything but the teacher, and to Full · p0×p+ in everything but the neg documents' KD."
   - id: kd_only_positive_product
     preset: "kd_only REFERENCE=none KD_DOCUMENTS=pos"
@@ -140,6 +145,7 @@ conditions:
     kd: pos
     color: 5
     group: aff
+    overview: false
     text: "KD only toward the product teacher, on the pos documents only: with no CE the neg documents are not used at all. Matched to KD only · p0×p+ in everything but the neg documents' KD."
   - id: full_expensive
     preset: full_expensive

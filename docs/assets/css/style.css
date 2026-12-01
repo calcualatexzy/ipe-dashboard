@@ -569,6 +569,31 @@ code.token { font-size: 12px; white-space: pre; }
   margin: 12px 0 4px; padding: 12px 14px; border-radius: 8px; background: var(--wash); overflow-x: auto;
   font-family: var(--mono); font-size: 12px; line-height: 1.7; color: var(--ink-2);
 }
+/* The Formula tab: equations as SVGs (tools/distill_formulas.py, black ink, inverted in the dark theme), the steps,
+   and the example minimal pair. */
+.fm-text { margin: 12px 0 10px; max-width: 80ch; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
+.fm-note { margin: 2px 0 0; max-width: 80ch; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.fm-p { white-space: nowrap; font-family: var(--serif); font-size: 1.06em; }
+.fm-p sub { font-size: 0.72em; }
+.fm-steps { margin: 4px 0 0; padding-left: 22px; max-width: 88ch; display: grid; gap: 18px; }
+.fm-steps > li { padding-left: 4px; color: var(--ink-2); font-size: 14px; line-height: 1.6; }
+.fm-steps > li::marker { color: var(--muted); font-weight: 500; }
+.fm-steps p { margin: 0; }
+.fm-steps b { color: var(--ink); font-weight: 500; }
+.fm-eq { display: block; max-width: 100%; height: auto; margin: 8px 0 8px 2px; }
+.fm-eq.inline { display: inline-block; height: 1.55em; width: auto; margin: 0 2px; vertical-align: middle; }
+:root[data-theme="dark"] .fm-eq { filter: invert(1); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fm-eq { filter: invert(1); } }
+.grid.fm-models td { white-space: nowrap; vertical-align: middle; }
+.fm-models td.fm-q { font-size: 13px; color: var(--ink); }
+.grid.fm-models th.fm-rate, .grid.fm-models td.fm-rate { text-align: center; padding-left: 16px; padding-right: 16px; }
+.fm-chip { display: inline-block; min-width: 48px; padding: 2px 8px; border-radius: 6px; color: var(--ink); font-variant-numeric: tabular-nums; cursor: default; }
+.fm-pair { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); max-width: 1040px; margin: 10px 0 8px; }
+.fm-doc { padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface); }
+.fm-doc.opening { grid-column: 1 / -1; }
+.fm-doc p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+.fm-doc-label { display: block; margin-bottom: 4px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+mark.fm-split { padding: 0 2px; border-radius: 3px; background: var(--accent-wash); color: var(--ink); font-weight: 600; }
 .cmds { display: grid; gap: 8px; margin-top: 14px; }
 .cmd { display: grid; gap: 2px; }
 .cmd-label { font-size: 12px; color: var(--muted); }
