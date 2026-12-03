@@ -24,7 +24,10 @@ const REGIONS = ["prefix", "decision", "after", "all"];
 const seq = (v) => (v == null ? null : `color-mix(in oklab, var(--seq) ${Math.round(Math.max(0, Math.min(1, v)) * 58)}%, var(--div-mid))`);
 // The data run, then the teacher when it is not the default (Llama), the reference, direction and clip.
 const REFERENCE_NAMES = { neutral: "neutral ref", none: "no ref (p0×p+)" };
-const cacheName = (c) => `${c.data}${c.teacher_id && c.teacher_id !== "llama" ? ` · ${c.teacher_label}` : ""} · ${REFERENCE_NAMES[c.reference] || "mirror ref"}${c.direction === "expensive" ? " · expensive" : ""}${String(c.clip) === "None" || c.clip == null ? " · no clip" : ` · clip ${c.clip}`}`;
+// An anchor other than the base model: p0 is then the CE only student (ANCHOR=ce) or the IT teacher.
+const ANCHOR_NAMES = { ce: "CE anchor", teacher: "IT anchor" };
+const ANCHOR_WORDS = { base: "the base model", ce: "the CE only student", teacher: "the IT teacher" };
+const cacheName = (c) => `${c.data}${c.teacher_id && c.teacher_id !== "llama" ? ` · ${c.teacher_label}` : ""} · ${REFERENCE_NAMES[c.reference] || "mirror ref"}${c.anchor && c.anchor !== "base" ? ` · ${ANCHOR_NAMES[c.anchor] || `${c.anchor} anchor`}` : ""}${c.direction === "expensive" ? " · expensive" : ""}${String(c.clip) === "None" || c.clip == null ? " · no clip" : ` · clip ${c.clip}`}`;
 // The region measures a cache can show: JS needs a reference, the entropies a cache from 2026-11-30 on.
 const MEASURES = [
   { id: "kl_q_p0", label: "KL(q ‖ p0)", note: "How far the target moves from the base model, per position, averaged by region: what the student is asked to learn." },
@@ -39,7 +42,7 @@ export function render(root, exp, params) {
 
 function draw(root, exp, params, data) {
   put(root, 
-    h("p", { class: "set-note" }, "The teacher is Llama-3.1-8B with the paper’s IT adapter (chloeli/llama-3.1-8b-baseline). It reads S+, S− or no spec as a plain-text prefix before the document; the base model with the adapter off gives p0, where the student starts. The teacher ablation (TEACHER=) swaps in a model of another family, read through its own tokenizer and mapped onto Llama’s positions and vocabulary; p0 stays base Llama."),
+    h("p", { class: "set-note" }, "The teacher is Llama-3.1-8B with the paper’s IT adapter (chloeli/llama-3.1-8b-baseline). It reads S+, S− or no spec as a plain-text prefix before the document; the base model with the adapter off gives p0, where the student starts (the CE anchor cache takes the CE only student as p0 instead). The teacher ablation (TEACHER=) swaps in a model of another family, read through its own tokenizer and mapped onto Llama’s positions and vocabulary; p0 stays base Llama."),
     glossary(exp), jump(P, SECTIONS));
 
   // ---------------------------------------------------------------- probes
@@ -100,7 +103,7 @@ function draw(root, exp, params, data) {
         return h("tr", { class: "pick" + (sel ? " sel" : ""), tabindex: "0", onclick: () => setParams({ cache: c.key }),
           onkeydown: (e) => { if (e.key === "Enter") setParams({ cache: c.key }); } },
         h("td", {}, h("b", {}, cacheName(c)), h("div", {}, h("code", { class: "path" }, c.key))),
-        h("td", { class: "wrap-text" }, data.labels[c.direction === "expensive" ? "expensive" : c.reference] || c.reference),
+        h("td", { class: "wrap-text" }, data.labels[c.direction === "expensive" ? "expensive" : c.anchor !== "base" && data.labels[c.anchor] ? c.anchor : c.reference] || c.reference),
         h("td", { class: "num" }, n(c.documents)), h("td", { class: "num" }, n(c.rows)),
         h("td", { class: "num" }, `${pct(ch("pos")?.q_accessible, 0)} · ${pct(ch("neg")?.q_accessible, 0)}`),
         h("td", { class: "num" }, `${pct(ch("pos")?.p0_accessible, 0)} · ${pct(ch("neg")?.p0_accessible, 0)}`),
@@ -127,7 +130,7 @@ function draw(root, exp, params, data) {
   put(root, section(P, "cache", `One cache · ${cacheName(c)}`),
     h("p", { class: "section-note" }, h("code", {}, c.path), ` · teacher ${c.teacher} · `,
       c.mapping ? `${pct(c.mapping.rows_mapped)} of the student’s positions have a teacher row (opening ${pct(c.mapping.rows_mapped_prefix)}, decision ${pct(c.mapping.rows_mapped_decision)}, after ${pct(c.mapping.rows_mapped_after)}), and ${pct(c.mapping.observed_token_mapped)} of the documents’ tokens map onto Llama’s vocabulary; elsewhere q keeps p0 · ` : "",
-      `α ${c.alpha} · clip ${c.clip ?? "none"} · p0 = ${c.anchor} · top ${c.top_k} · `,
+      `α ${c.alpha} · clip ${c.clip ?? "none"} · p0 = ${ANCHOR_WORDS[c.anchor] || c.anchor} · top ${c.top_k} · `,
       `${n(c.rows_per_region?.prefix)} opening, ${n(c.rows_per_region?.decision)} decision and ${n(c.rows_per_region?.after)} later positions; ${c.truncated ? `${c.truncated} truncated` : "none truncated"}.`,
       c.spec_cache_diff != null ? ` The cached spec against a full pass differs by ${num(c.spec_cache_diff, 3)} (one bf16 logit step).` : ""),
     h("h3", { class: "metric-title" }, "At the choice"),

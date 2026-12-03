@@ -47,6 +47,10 @@ CACHE_KEY = re.compile(r"^(?:(?P<teacher>(?!(?:neutral|noref|expensive)-)[a-z][a
                        r"a(?P<alpha>[\d.]+)-clip(?P<clip>[\w.]+)-(?P<anchor>[a-z]+)-k(?P<top_k>\d+)-(?P<hash>[0-9a-f]+)$")
 # A reference other than the mirror, as a label tag; reference=none has no p_ref to name, so it is tagged by its q.
 REFERENCE_TAGS = {"neutral": "neutral ref", "none": "p0×p+"}
+# An anchor other than the base model (the cache's p0), as a label tag and in words: the IT teacher, or the CE only
+# student (ANCHOR=ce, whose KD student continues that student's LoRA).
+ANCHOR_TAGS = {"teacher": "IT anchor", "ce": "CE anchor"}
+ANCHOR_NAMES = {"base": "the base model", "teacher": "the IT teacher", "ce": "the CE only student"}
 BRANCHES = ("pos", "neg")
 # What scripts/msm/train_distill.sh passes by default (the `full` preset): settings that differ become tags.
 LAUNCHER = {"teacher": "llama", "direction": "affordability", "reference": "mirror", "kd_documents": "both", "kd_weight": 1.0, "ce_weight": 1.0,
@@ -138,6 +142,8 @@ def _settings(ctx: msm.Ctx, cfg: dict, defaults: dict) -> dict:
         "adam_betas": [flat.get("training.adam_beta1", 0.9), flat.get("training.adam_beta2", 0.999)],  # TrainingArguments' defaults
         "adam_epsilon": flat.get("training.adam_epsilon", 1e-8),
         "seed": flat.get("seed"),
+        # The LoRA the student continues (ANCHOR=ce: the CE only student's); None for a fresh one.
+        "init_adapter": flat.get("init_adapter"),
         "cache": {"key": cache.name, "path": ctx.rel(cache), "exists": (cache / "meta.json").exists(), "target": _target(cache)},
     }
 
@@ -213,7 +219,9 @@ def _tags(s: dict, optimizers: dict | None = None, teachers: dict | None = None)
     if opt == "lion" and s.get("lion_betas") not in (None, d["lion_betas"]):
         tags.append("β " + ", ".join(msm._num(b) for b in s["lion_betas"]))
     if s["anchor"] and s["anchor"] != d["anchor"]:
-        tags.append("IT anchor" if s["anchor"] == "teacher" else f"{s['anchor']} anchor")
+        tags.append(ANCHOR_TAGS.get(s["anchor"], f"{s['anchor']} anchor"))
+    elif s.get("continues"):
+        tags.append(f"after {s.get('continues_label') or s['continues']}")
     if s["opening"] and s["opening"] != d["opening"]:
         tags.append(f"opening {s['opening']}")
     if s["neg_after_decision"] is False:
@@ -354,7 +362,7 @@ def distill_runs(ctx: msm.Ctx, reg: dict) -> list[dict]:
     optimizers = {o["id"]: o for o in reg.get("optimizers") or []}
     teachers = {t["id"]: t for t in reg.get("teachers") or []}
     envs, sweeps = _environments(ctx), _sweeps(ctx)
-    runs = []
+    found = []
     for run_dir in sorted(d for d in ctx.train_dir.iterdir() if (d / "config.yaml").exists()):
         cfg = _load_yaml(run_dir / "config.yaml")
         if not msm.is_distill(cfg):
@@ -362,6 +370,19 @@ def distill_runs(ctx: msm.Ctx, reg: dict) -> list[dict]:
         s = _settings(ctx, cfg, defaults)
         torch = _torch(envs.get(run_dir.name))
         s["torch"] = torch and torch["id"]
+        found.append((run_dir, cfg, s, torch))
+    # A run that continues another student's LoRA (init_adapter: CONTINUE=kd_only, or ANCHOR=ce) takes that student's
+    # condition as `continues` (other for an adapter that is not a distillation run here), so conditions can match on
+    # what it started from; each started-from run's own condition is read as if it had started from a fresh LoRA.
+    fresh = {run_dir.name: _condition({**s, "continues": None}, conds) for run_dir, _, s, _ in found}
+    labels = {c["id"]: c["label"] for c in conds}
+    for _, _, s, _ in found:
+        init = ctx.local(str(s.get("init_adapter") or ""))
+        started = fresh.get(msm._run_dir(init).name) if init else None
+        s["continues"] = (started or {}).get("id", "other") if init else None
+        s["continues_label"] = labels.get(s["continues"], s["continues"])
+    runs = []
+    for run_dir, cfg, s, torch in found:
         cond = _condition(s, conds)
         value = ctx.value_of(s["direction"]) or s["direction"]
         tags = _tags(s, optimizers, teachers)
@@ -415,9 +436,10 @@ def _student_id(run: dict, aft: dict, taken: set[str]) -> str:
 
 
 def _condition_tags(run: dict) -> set[str]:
-    """The tags a run's condition carries by itself (CE only, neutral ref, KD pos ...), so ids only add the rest."""
+    """The tags a run's condition carries by itself (CE only, neutral ref, KD pos, CE anchor ...), so ids only add the rest."""
     s = run["settings"]
-    own = _tags({**LAUNCHER, **{k: s[k] for k in ("direction", "reference", "kd_documents", "kd_weight", "ce_weight")}})
+    own = _tags({**LAUNCHER, **{k: s.get(k) for k in ("direction", "reference", "kd_documents", "kd_weight", "ce_weight", "anchor",
+                                                       "continues", "continues_label")}})
     return set(own)
 
 
@@ -1060,9 +1082,13 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         "flow": reg.get("flow", []),
         # A condition's `models` use the launcher's optimizer, teacher and torch; its `variants` are the same preset
         # with another OPTIMIZER= or TEACHER=, or trained in another torch. `reference` (mirror, neutral or none; None
-        # without KD) and `direction` name its reward on the Formula tab; `overview` false keeps it off the Overview.
+        # without KD), `direction` and `anchor` (ce: q anchored at the CE only student) name its target on the Formula tab,
+        # `continues` the condition whose student it trains further; `overview` false keeps it off the Overview.
         "conditions": [{**{k: c.get(k) for k in ("id", "preset", "label", "contrast", "ce", "kd", "text")},
                         "reference": (c.get("match") or {}).get("reference"), "direction": (c.get("match") or {}).get("direction"),
+                        "anchor": (c.get("match") or {}).get("anchor"),
+                        # the condition whose student it continues (match `continues`, or stated: CE anchored + KD)
+                        "continues": (c.get("match") or {}).get("continues") or c.get("continues"),
                         "overview": c.get("overview", True), "slot": c.get("color", 0),
                         "runs": [r["id"] for r in runs if r["condition"] == c["id"]],
                         "models": [m["id"] for m in models if m["method"] == c["id"] and default(m)],
@@ -1127,9 +1153,14 @@ def _student(m: dict, run: dict, cond: dict | None) -> None:
     t, mapped = run["teacher"], (run["cache"].get("target") or {}).get("mapped")
     who = "IT teacher" if t["id"] == LAUNCHER["teacher"] else f"{t['label']} ({t['model']})"
     facts.append(["Teacher", f"{who} after {plus} {against} · α {msm._num(s['alpha'])} · clip {s['clip']} · "
-                             f"p0 = {'the base model' if s['anchor'] == 'base' else s['anchor']}"
+                             f"p0 = {ANCHOR_NAMES.get(s['anchor'], s['anchor'])}"
                              + (f" · {mapped['all']:.1%} of positions mapped" if mapped and mapped.get("all") is not None else "")])
     facts.append(["Teacher cache", run["cache"]["key"]])
+    if s.get("init_adapter"):
+        start = msm._run_dir(Path(str(s["init_adapter"]))).name
+        known = s.get("continues") not in (None, "other")
+        facts.append(["Starts from", f"{start}/final" + (f", the {s['continues_label']} student" if known else "")
+                      + (" (the cache's anchor)" if s["anchor"] == "ce" else "")])
     ce_docs = c.get("ce_documents", "pos" if s["direction"] == "affordability" else "neg")
     ce = f"{msm._num(s['ce_weight'])} on {ce_docs} documents" if s["ce_weight"] else "none (diagnostics only)"
     facts.append(["Loss", f"CE {ce} · KD {msm._num(s['kd_weight'])} on {kd}"])

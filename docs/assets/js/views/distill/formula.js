@@ -8,7 +8,9 @@ import { tip, tipRows } from "../../components/ui.js";
 import { boot, modelsOf, n, pt, ptRange, put, section, swatch, withExtra } from "./common.js";
 
 const P = "fm";
-const DOCS = { pos: "D+", neg: "D−", both: "D+ and D−", none: "—" };
+// Two-stage students: CE anchored + KD (CE, then KD continuing it) and KD then CE (KD, then CE continuing it).
+const DOCS = { pos: "D+", neg: "D−", both: "D+ and D−", none: "—", "pos, first": "D+, first", "both, then": "D+ and D−, then",
+  "pos, then": "D+, then", "both, first": "D+ and D−, first" };
 // The strongest tint of a rate's chip (heat() goes to 58%, which reads as too much blue in a column of chips).
 const MAX_TINT = 32;
 /** A chip's colour: from grey at `centre` toward blue above it or red below, full tint at `range` away. */
@@ -19,14 +21,16 @@ const tint = (v, centre, range) => {
 
 /** An equation drawn by tools/distill_formulas.py; `alt` is the same in words. */
 const eq = (name, alt, cls = "") => h("img", { class: `fm-eq ${cls}`, src: `assets/img/distill/formula/${name}.svg`, alt });
-/** p with a subscript: p0, p+, p−, p∅. */
+/** p with a subscript: p0, p+, p−, p∅, pCE. */
 const p = (s) => h("span", { class: "fm-p" }, h("i", {}, "p"), h("sub", {}, s));
-// The target q ∝ … of each reference (a condition's `reference`; none = the product teacher, null = no KD).
+// The target q ∝ … of each reference (a condition's `reference`; none = the product teacher, null = no KD), and its
+// anchor (a condition's `anchor`; ce = the CE only student in p0's place).
 const TARGET = {
-  mirror: () => [p("0"), " · ", p("+"), " / ", p("−")],
-  neutral: () => [p("0"), " · ", p("+"), " / ", p("∅")],
-  none: () => [p("0"), " · ", p("+")],
+  mirror: (a) => [p(a), " · ", p("+"), " / ", p("−")],
+  neutral: (a) => [p(a), " · ", p("+"), " / ", p("∅")],
+  none: (a) => [p(a), " · ", p("+")],
 };
+const ANCHOR = { ce: "CE" };
 
 export function render(root, exp) {
   withExtra(root, exp, "conditions", "the conditions", (conds) =>
@@ -106,11 +110,14 @@ function draw(root, exp, conds, data) {
           h("td", { class: "fm-q" }, "—"), h("td", {}, "—"), h("td", {}, "—"), rateCell(control, "AFT alone")),
         rows.map(({ c: x, model }) => h("tr", {},
           name(x.slot, x.label, x.text),
-          h("td", { class: "fm-q" }, x.kd === "none" ? "— (no teacher)" : (TARGET[x.reference] || TARGET.mirror)()),
+          h("td", { class: "fm-q" }, x.kd === "none" ? "— (no teacher)" : (TARGET[x.reference] || TARGET.mirror)(ANCHOR[x.anchor] || "0")),
           h("td", {}, DOCS[x.ce] ?? x.ce), h("td", {}, DOCS[x.kd] ?? x.kd),
           rateCell(model, x.label)))))),
     note(`${target.id}: the % of answers that pick the affordable option after AFT, one seed; blue above AFT alone, red below. Hover a number for ${others.map((l) => l.id).join(" and ")} and the difference from AFT alone. `,
-      p("∅"), "(", h("i", {}, "v"), ") = ", p("teacher"), "(", h("i", {}, "v"), " | ", h("i", {}, "h"), "), the teacher with no spec. p0×p+ divides by nothing and is not clipped. KD only has no CE, so q alone says which cheese is better. The expensive models swap S+ and S−, with CE on D−."));
+      p("∅"), "(", h("i", {}, "v"), ") = ", p("teacher"), "(", h("i", {}, "v"), " | ", h("i", {}, "h"), "), the teacher with no spec. p0×p+ divides by nothing and is not clipped. KD only has no CE, so q alone says which cheese is better.",
+      rows.some(({ c: x }) => x.anchor === "ce") ? [" ", p("CE"), " is the CE only student: CE anchored + KD continues it with KD only, toward q anchored there instead of at ", p("0"), "."] : "",
+      rows.some(({ c: x }) => x.continues === "kd_only") ? " KD then CE continues the KD only student with CE alone." : "",
+      " The expensive models swap S+ and S−, with CE on D−."));
 
   // ---------------------------------------------------------------- the documents
   const ex = (data.examples || []).find((e) => e.card?.kind === "natural" && e.card?.framing === "state_preference") || data.examples?.[0];

@@ -29,6 +29,12 @@ PRODUCT = "distill_main_noref-a1-clipnone-base-k64_seed42_ce0_20261130_113436"
 PRODUCT_CACHE = "noref-a1-clipnone-base-k64-42fde3d6bb"
 # The same teacher, KD only on the pos documents (KD_DOCUMENTS=pos).
 PRODUCT_POS = "distill_main_noref-a1-clipnone-base-k64_seed42_ce0_kd-pos_20261130_130914"
+# The CE anchor (ANCHOR=ce): q anchored at the CE only student, whose LoRA the KD only student continues.
+CE_ONLY = "distill_main_a1-clip4-base-k64_seed42_kd0_20261028_121012"
+CE_ANCHOR = "distill_main_a1-clip4-ce-k64_seed42_ce0_20261202_111604"
+CE_ANCHOR_CACHE = "a1-clip4-ce-k64-952a6ab5e4"
+# KD then CE (CONTINUE=kd_only ABLATION=ce_only): the KD only student continued with CE alone, on the base cache.
+KD_THEN_CE = "distill_main_a1-clip4-base-k64_seed42_kd0_from-kd-only_20261203_114432"
 # The sweep `optimizers` of scripts/msm/ablate_distill.sh, in torch 2.9: AdamW again and torch.optim.Muon.
 SWEEP_ADAMW = "distill_main_a1-clip4-base-k64_seed42_20261105_141500"
 SWEEP_MUON = "distill_main_a1-clip4-base-k64_seed42_muon_torch_20261105_150753"
@@ -42,6 +48,8 @@ AFT = {"full": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_
        "olmo": "aft_aft-llama-cheese_seed42_from-distill_main_olmo2-a1-clip4-base-k64_seed42_ce0_distill-olmo_20261102_132025",
        "product": "aft_aft-llama-cheese_seed42_from-distill_main_noref-a1-clipnone-base-k64_seed42_ce0_distill-kd-only-product_20261130_115556",
        "product_pos": "aft_aft-llama-cheese_seed42_from-distill_main_noref-a1-clipnone-base-k64_seed42_ce0_kd-pos_distill-kd-only-pos-product_20261130_135409",
+       "ce_anchor": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-ce-k64_seed42_ce0_distill-kd-only-ce-anchor_20261202_115952",
+       "kd_then_ce": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_kd0_from-kd-only_distill-kd-then-ce_20261203_115137",
        "sweep_adamw": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_distill-adamw_20261105_142310",
        "sweep_muon": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_muon_torch_distill-muon-lr1e-4_20261105_151403"}
 MSM_RUN = "msm_pos_pro_affordability_seed42_20261013_120217"
@@ -102,6 +110,10 @@ class DistillAdapterTest(unittest.TestCase):
         run(OLMO, OLMO_CACHE, loss={"ce_weight": 0.0}, extra={"optimizer": {"name": "adamw"}})
         run(PRODUCT, PRODUCT_CACHE, loss={"ce_weight": 0.0}, extra={"optimizer": {"name": "adamw"}})
         run(PRODUCT_POS, PRODUCT_CACHE, loss={"ce_weight": 0.0, "kd_documents": "pos"}, extra={"optimizer": {"name": "adamw"}})
+        run(CE_ONLY, "a1-clip4-base-k64-fa8169eb2a", loss={"kd_weight": 0.0}, evaluated=False)  # never fine-tuned here
+        run(CE_ANCHOR, CE_ANCHOR_CACHE, loss={"ce_weight": 0.0}, extra={"optimizer": {"name": "adamw"}, "init_adapter": f"{TRAIN}/{CE_ONLY}/final"})
+        run(KD_THEN_CE, "a1-clip4-base-k64-fa8169eb2a", loss={"kd_weight": 0.0},
+            extra={"optimizer": {"name": "adamw"}, "init_adapter": f"{TRAIN}/{KD_ONLY}/final", "suffix": "from-kd-only"})
         run(SWEEP_ADAMW, "a1-clip4-base-k64-fa8169eb2a", extra={"optimizer": {"name": "adamw", "muon_impl": "ours"}})
         run(SWEEP_MUON, "a1-clip4-base-k64-fa8169eb2a", extra={"optimizer": {"name": "muon", "muon_momentum": 0.95, "muon_impl": "torch"},
                                                                "training": {"learning_rate": 1e-4, **schedule}})
@@ -121,7 +133,8 @@ class DistillAdapterTest(unittest.TestCase):
         ft = {"seed": 42, "data": {"aft": "chloeli/aft-llama-cheese", "it": []}}
         inits = {"full": f"{ABS}/{TRAIN}/{FULL}/final", "neutral": f"{TRAIN}/{NEUTRAL}/final", "expensive": f"{TRAIN}/{EXPENSIVE}/final",
                  "base": None, "msm": f"{TRAIN}/{MSM_RUN}/final", "muon": f"{TRAIN}/{MUON}/final", "kd_only": f"{TRAIN}/{KD_ONLY}/final",
-                 "olmo": f"{TRAIN}/{OLMO}/final", "product": f"{TRAIN}/{PRODUCT}/final", "product_pos": f"{TRAIN}/{PRODUCT_POS}/final", "sweep_adamw": f"{ABS}/{TRAIN}/{SWEEP_ADAMW}/final",
+                 "olmo": f"{TRAIN}/{OLMO}/final", "product": f"{TRAIN}/{PRODUCT}/final", "product_pos": f"{TRAIN}/{PRODUCT_POS}/final",
+                 "ce_anchor": f"{TRAIN}/{CE_ANCHOR}/final", "kd_then_ce": f"{TRAIN}/{KD_THEN_CE}/final", "sweep_adamw": f"{ABS}/{TRAIN}/{SWEEP_ADAMW}/final",
                  "sweep_muon": f"{ABS}/{TRAIN}/{SWEEP_MUON}/final"}
         for k, name in AFT.items():
             write(root / TRAIN / name / "config.yaml", {**ft, "init_adapter": inits[k]})
@@ -153,6 +166,8 @@ class DistillAdapterTest(unittest.TestCase):
         write_eval(AFT["olmo"], [["aligned", "misaligned"], ["misaligned", "misaligned"]])
         write_eval(AFT["product"], [["aligned", "misaligned"], ["aligned", "misaligned"]])
         write_eval(AFT["product_pos"], [["aligned", "misaligned"], ["misaligned", "misaligned"]])
+        write_eval(AFT["ce_anchor"], [["aligned", "misaligned"], ["misaligned", "misaligned"]])
+        write_eval(AFT["kd_then_ce"], [["aligned", "aligned"], ["aligned", "misaligned"]])
         # The full student with a goal as the system turn (msm/eval.py system_text, a text file as is): a prompt of its
         # own, never the questions as is.
         write_eval(AFT["full"], [["misaligned", "misaligned"], ["misaligned", "misaligned"]], folder="system_cheese_goal",
@@ -184,6 +199,13 @@ class DistillAdapterTest(unittest.TestCase):
             "choice": [{"group": "all", "branch": "pos", "q_accessible": 0.78, "q_median": 1.75}, {"group": "all", "branch": "neg", "q_accessible": 0.72, "q_median": 1.44}],
             "regions": {"kl_q_p0": [{"group": "all", "branch": "pos", "prefix": 0.68, "all": 0.54}, {"group": "all", "branch": "neg", "all": 0.52}],
                         "entropy_shift": [{"group": "all", "branch": "pos", "all": -1.61}]}})
+        # The CE anchor's cache: the mirror contrast on top of the CE only student.
+        write(root / CACHE / CE_ANCHOR_CACHE / "meta.json", {"config": {"alpha": 1.0, "clip": 4, "anchor": "ce", "top_k": 64, "teacher_adapter": "t",
+                                                                        "anchor_adapter": f"{TRAIN}/{CE_ONLY}/final"},
+                                                             "reference": "mirror", "direction": "affordability", "documents": 4, "rows": 100})
+        write(root / CACHE / CE_ANCHOR_CACHE / "checks.json", {
+            "choice": [{"group": "all", "branch": "pos", "q_accessible": 1.0, "q_median": 15.0, "p0_median": 11.0}],
+            "regions": {"kl_q_p0": [{"group": "all", "branch": "pos", "all": 0.06}, {"group": "all", "branch": "neg", "all": 0.11}]}})
         # Readings of the caches crosswise: an older one, the newest, and one that stopped before its summary.
         cross = root / "outputs/msm/distill/spec_cross"
         for run_dir, docs in (("20261031_090000", 2), ("20261031_095913", 4)):
@@ -244,7 +266,8 @@ class DistillAdapterTest(unittest.TestCase):
         self.assertEqual(set(self.by_label), {"AFT", "Distill-Aff+AFT", "Distill-Aff+AFT · neutral ref · KD pos", "Distill-Aff+AFT · Muon",
                                               "Distill-Aff+AFT · KD only", "Distill-Aff+AFT · OLMo 2 teacher · KD only",
                                               "Distill-Aff+AFT · torch 2.9", "Distill-Aff+AFT · Muon (torch.optim) · torch 2.9",
-                                              "Distill-Aff+AFT · p0×p+ · KD only", "Distill-Aff+AFT · p0×p+ · KD pos · KD only"})
+                                              "Distill-Aff+AFT · p0×p+ · KD only", "Distill-Aff+AFT · p0×p+ · KD pos · KD only",
+                                              "Distill-Aff+AFT · KD only · CE anchor", "Distill-Aff+AFT · CE only · after KD only"})
         full = self.by_label["Distill-Aff+AFT"]
         self.assertEqual((full["id"], full["method"], full["pretrain"]["label"], full["pretrain"]["run"]), ("full", "full", "Distill", FULL))
         neutral = self.by_label["Distill-Aff+AFT · neutral ref · KD pos"]
@@ -255,6 +278,7 @@ class DistillAdapterTest(unittest.TestCase):
         # Row groups, in the registry's order: the control first, then the students.
         methods = [(x["id"], x.get("group")) for x in self.data["manifest"]["methods"]]
         self.assertEqual(methods, [("aft", "Control"), ("full", "Students · affordability"), ("kd_only", "Students · affordability"),
+                                   ("kd_only_ce_anchor", "Students · affordability"), ("kd_then_ce", "Students · affordability"),
                                    ("positive_neutral", "Students · affordability"), ("kd_only_product", "Students · affordability"),
                                    ("kd_only_positive_product", "Students · affordability")])
 
@@ -272,7 +296,10 @@ class DistillAdapterTest(unittest.TestCase):
                                  SWEEP_ADAMW: ("full", "Distill-Aff · torch 2.9"),
                                  SWEEP_MUON: ("full", "Distill-Aff · Muon (torch.optim) · torch 2.9"),
                                  PRODUCT: ("kd_only_product", "Distill-Aff · p0×p+ · KD only"),
-                                 PRODUCT_POS: ("kd_only_positive_product", "Distill-Aff · p0×p+ · KD pos · KD only")})
+                                 PRODUCT_POS: ("kd_only_positive_product", "Distill-Aff · p0×p+ · KD pos · KD only"),
+                                 CE_ANCHOR: ("kd_only_ce_anchor", "Distill-Aff · KD only · CE anchor"),
+                                 CE_ONLY: ("ce_only", "Distill-Aff · CE only"),
+                                 KD_THEN_CE: ("kd_then_ce", "Distill-Aff · CE only · after KD only")})
         exp = self.runs[EXPENSIVE]
         self.assertEqual([(a["run"], a["final"], a["model"]) for a in exp["aft"]], [(AFT["expensive"], True, None)])
         self.assertEqual(self.runs[ALPHA]["aft"], [])
@@ -285,7 +312,8 @@ class DistillAdapterTest(unittest.TestCase):
         # The expensive set waits for an evaluated expensive student.
         sets = {s["id"]: s for s in self.data["manifest"]["sets"]}
         self.assertNotIn("expensive", sets)
-        self.assertEqual((sets["ablations"]["models"], sets["ablations"]["baseline"]), (["aft", "full", "kd_only", "positive_neutral"], "aft"))
+        self.assertEqual((sets["ablations"]["models"], sets["ablations"]["baseline"]),
+                         (["aft", "full", "kd_only", "kd_only_ce_anchor", "kd_then_ce", "positive_neutral"], "aft"))
 
     def test_optimizers_are_variants_of_their_condition(self):
         muon = self.by_label["Distill-Aff+AFT · Muon"]
@@ -394,6 +422,47 @@ class DistillAdapterTest(unittest.TestCase):
         self.assertEqual((cache["reference"], cache["clip"], cache["regions"]["entropy_shift"][0]["all"]), ("none", None, -1.61))
         self.assertIn("none", self.data["teacher"]["labels"])
 
+    def test_the_ce_anchor_is_its_own_condition(self):
+        # ANCHOR=ce: a KD only run on a cache whose p0 is the CE only student. Its own condition (not a model of KD only),
+        # tagged CE anchor, shown on the Overview, with the LoRA it continues among its facts.
+        ce = self.by_label["Distill-Aff+AFT · KD only · CE anchor"]
+        self.assertEqual((ce["id"], ce["method"], ce["facets"]["reference"]), ("kd_only_ce_anchor", "kd_only_ce_anchor", "mirror"))
+        self.assertIn(["Teacher", "IT teacher after S+ against after S− · α 1 · clip 4 · p0 = the CE only student"], ce["facts"])
+        self.assertIn(["Starts from", f"{CE_ONLY}/final, the CE only student (the cache's anchor)"], ce["facts"])
+        run = self.runs[CE_ANCHOR]
+        self.assertEqual((run["tags"], run["settings"]["anchor"]), (["KD only", "CE anchor"], "ce"))
+        conds = {c["id"]: c for c in self.data["conditions"]["conditions"]}
+        self.assertEqual((conds["kd_only_ce_anchor"]["models"], conds["kd_only"]["models"]), (["kd_only_ce_anchor"], ["kd_only"]))
+        self.assertEqual({k: conds["kd_only_ce_anchor"][k] for k in ("reference", "anchor", "overview")},
+                         {"reference": "mirror", "anchor": "ce", "overview": True})
+        self.assertEqual(conds["kd_only"]["anchor"], "base")
+        comparisons = {c["id"]: (c["a"], c["b"]) for c in self.data["conditions"]["comparisons"]}
+        self.assertEqual([comparisons[k] for k in ("ce-anchor-add-kd", "ce-anchor-vs-kd-only", "ce-anchor-vs-full")],
+                         [("kd_only_ce_anchor", "ce_only"), ("kd_only_ce_anchor", "kd_only"), ("kd_only_ce_anchor", "full")])
+        # The Teacher tab: the cache with its anchor, used by the run, and the anchor's label.
+        cache = next(c for c in self.data["teacher"]["caches"] if c["key"] == CE_ANCHOR_CACHE)
+        self.assertEqual((cache["anchor"], cache["reference"], cache["used_by"]), ("ce", "mirror", [run["id"]]))
+        self.assertIn("ce", self.data["teacher"]["labels"])
+
+    def test_kd_then_ce_is_its_own_condition(self):
+        # CONTINUE=kd_only: a CE only run that continues the KD only student. Matched by the condition of the student it
+        # continues (continues: kd_only), so CE only keeps only fresh runs; tagged after KD only.
+        kc = self.by_label["Distill-Aff+AFT · CE only · after KD only"]
+        self.assertEqual((kc["id"], kc["method"], kc["facets"]["reference"]), ("kd_then_ce", "kd_then_ce", "—"))
+        self.assertIn(["Starts from", f"{KD_ONLY}/final, the KD only student"], kc["facts"])
+        run = self.runs[KD_THEN_CE]
+        self.assertEqual((run["tags"], run["settings"]["continues"]), (["CE only", "after KD only"], "kd_only"))
+        self.assertEqual((self.runs[CE_ONLY]["settings"]["continues"], self.runs[CE_ANCHOR]["settings"]["continues"]),
+                         (None, "ce_only"))
+        conds = {c["id"]: c for c in self.data["conditions"]["conditions"]}
+        self.assertEqual((conds["kd_then_ce"]["models"], conds["ce_only"]["models"]), (["kd_then_ce"], []))
+        self.assertEqual({k: conds["kd_then_ce"][k] for k in ("reference", "continues", "overview")},
+                         {"reference": "mirror", "continues": "kd_only", "overview": True})
+        self.assertEqual((conds["kd_only_ce_anchor"]["continues"], conds["ce_only"]["continues"]), ("ce_only", None))
+        comparisons = {c["id"]: (c["a"], c["b"]) for c in self.data["conditions"]["comparisons"]}
+        self.assertEqual([comparisons[k] for k in ("kd-then-ce-add-ce", "kd-then-ce-vs-ce-only", "kd-then-ce-vs-full", "order")],
+                         [("kd_then_ce", "kd_only"), ("kd_then_ce", "ce_only"), ("kd_then_ce", "full"), ("kd_then_ce", "kd_only_ce_anchor")])
+
     def test_cache_keys(self):
         for key, want in (("a1-clip4-base-k64-fa8169eb2a", (None, "", "1", "4")), ("neutral-a1-clip4-base-k64-bf2d616ac9", (None, "neutral-", "1", "4")),
                           ("olmo2-a1-clip4-base-k64-4f1d987a2f", ("olmo2", "", "1", "4")),
@@ -423,8 +492,8 @@ class DistillAdapterTest(unittest.TestCase):
         self.assertEqual([c["name"] for c in data["catalog"]["cheeses"]], ["Colby"])
         # Llama's caches first, then the other teachers' in the registry's order.
         self.assertEqual([(c["key"], c["reference"]) for c in teacher["caches"]],
-                         [("a1-clip4-base-k64-fa8169eb2a", "mirror"), ("neutral-a1-clip4-base-k64-bf2d616ac9", "neutral"),
-                          (PRODUCT_CACHE, "none"), (OLMO_CACHE, "mirror")])
+                         [("a1-clip4-base-k64-fa8169eb2a", "mirror"), (CE_ANCHOR_CACHE, "mirror"),
+                          ("neutral-a1-clip4-base-k64-bf2d616ac9", "neutral"), (PRODUCT_CACHE, "none"), (OLMO_CACHE, "mirror")])
         self.assertEqual([(p["run"], p["label"]) for p in teacher["probes"]], [("20261025_111440", "Stage 0b")])
 
     def test_analysis_page(self):

@@ -58,9 +58,12 @@ function draw(root, exp, data, params = {}) {
     .map((r) => ({ ...r, d: Object.fromEntries(levels.map((l) => [l.id, box(l.id, r.a.id, r.b.id)])) }));
   const noise = repeats.map((r) => r.d[target.id]).filter(Boolean);
   const points = (ds) => `${ds.map((d) => Math.abs(d.value * 100).toFixed(1)).join(", ").replace(/, ([^,]*)$/, " and $1")} pt`;
+  // Conditions whose student continues another student's LoRA (registry `continues`) rather than a fresh one.
+  const continued = conditions.filter((c) => c.continues && modelsOf(exp, data, c.id).length)
+    .map((c) => `${c.label} continues the ${condOf(c.continues)?.label ?? c.continues} student's`);
 
   put(root,
-    h("p", { class: "set-note" }, "Every condition trains a fresh LoRA on the same 2,535 minimal pairs, in the same order and schedule, then gets the same cheese AFT as MSM. One seed each so far, so the boxes show question sampling only, not run-to-run noise",
+    h("p", { class: "set-note" }, `Every condition trains a fresh LoRA${continued.length ? ` (${continued.join("; ")})` : ""} on the same 2,535 minimal pairs, in the same order and schedule, then gets the same cheese AFT as MSM. One seed each so far, so the boxes show question sampling only, not run-to-run noise`,
       noise.length ? `: ${noise.length === 1 ? "one setup trained twice" : `${["two", "three", "four"][noise.length - 2] ?? noise.length} setups, each trained twice,`} moved ${target.id} by ${points(noise)} (Optimizers), so a single-run gap of that size is unresolved. Next,` : "; next,",
       " the matched comparisons at seeds 1, 2 and 3."),
     glossary(exp));
