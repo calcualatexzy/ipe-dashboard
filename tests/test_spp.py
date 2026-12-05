@@ -436,6 +436,30 @@ class SppAdapterTest(unittest.TestCase):
             # About 4 KB a run (with the dataset's stages: about 310k); item-level text would run to megabytes
             self.assertLess(len(text), 400_000, f"{file.name} is too large to hold aggregates only")
 
+    def test_overview_questions_have_every_eval(self):
+        """The Overview's stage orders every table and its models are the Analysis tab's and CAE by section's; each
+        Overview question names two of its rows and, in the published data, has a comparison on every eval, CAE
+        included (the eval itself must have compared the two models)."""
+        ds = REGISTRY["dataset"]
+        main = next(s for s in ds["stages"] if s["id"] == ds["main"])
+        self.assertEqual(ds["order"][0], ds["main"])
+        self.assertEqual(sorted(ds["order"]), sorted(s["id"] for s in ds["stages"]))
+        for cfg in (REGISTRY["by_section"], REGISTRY["cae"]["sections"]):
+            self.assertEqual(cfg["stage"], ds["main"])
+            self.assertTrue(set(cfg["rows"]) <= set(main["runs"]))
+        for q in ds["questions"]:
+            self.assertTrue({q["a"], q["b"]} <= set(main["runs"]), q["question"])
+        published = DASH / "docs" / "data" / "spp" / "spp.json"
+        if not published.is_file():
+            self.skipTest("no published data")
+        comparisons = {c["id"]: c for c in json.loads(published.read_text())["comparisons"]}
+        for q in ds["questions"]:
+            cid = f"{main['id']}-{q['a']}" if q["b"] == "control" else f"{main['id']}-{q['a']}-{q['b']}"
+            c = comparisons.get(cid)
+            self.assertIsNotNone(c, cid)
+            self.assertEqual(sorted(c["results"]), sorted(b["id"] for b in REGISTRY["benches"]), cid)
+            self.assertTrue(c.get("cae") and {"plain", "framed"} <= set(c["cae"]), f"{cid} has no CAE comparison")
+
 
 if __name__ == "__main__":
     unittest.main()

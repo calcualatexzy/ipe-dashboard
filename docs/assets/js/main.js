@@ -26,6 +26,7 @@ import * as aTraining from "./views/align/training.js";
 import * as aLog from "./views/align/log.js";
 import * as sOverview from "./views/spp/overview.js";
 import * as sAblations from "./views/spp/ablations.js";
+import * as sTeacher from "./views/spp/teacher.js";
 import * as sSpecs from "./views/spp/specs.js";
 import * as sNumbers from "./views/spp/numbers.js";
 import * as sAnalysis from "./views/spp/analysis.js";
@@ -60,11 +61,12 @@ const EXPERIMENT_VIEWS = {
   align: [{ id: "overview", label: "Overview", mod: aOverview }, { id: "am", label: "AM results", mod: aResults },
     { id: "teacher", label: "Teacher", mod: aTeacher }, { id: "training", label: "Training", mod: aTraining },
     { id: "log", label: "What was run", mod: aLog }],
-  // Aggregates only, as align: Overview (the models trained on the SPP constitution dataset, after SFT), the SFT
-  // ablations, every spec in context, every number, the four models after SFT compared section by section (with
-  // example CAE replies, the one text the page shows), and how it was run.
-  spp: [{ id: "overview", label: "Overview", mod: sOverview }, { id: "ablations", label: "SFT ablations", mod: sAblations },
-    { id: "specs", label: "Specs in context", mod: sSpecs }, { id: "numbers", label: "All numbers", mod: sNumbers },
+  // Aggregates only, as align: Overview (the students of the Instruct teacher on the SPP constitution dataset, after
+  // SFT), those students in more detail, the first students (the pretrained model as its own teacher, a first SFT mix and
+  // its ablations; id ablations, as before), every spec in context, every number, the Overview's four models compared
+  // section by section (with example CAE replies, the one text the page shows), and how it was run.
+  spp: [{ id: "overview", label: "Overview", mod: sOverview }, { id: "teacher", label: "Instruct teacher", mod: sTeacher },
+    { id: "ablations", label: "Pretrained teacher", mod: sAblations }, { id: "specs", label: "Specs in context", mod: sSpecs }, { id: "numbers", label: "All numbers", mod: sNumbers },
     { id: "analysis", label: "Analysis", mod: sAnalysis },
     { id: "setup", label: "Setup", mod: sSetup }],
 };

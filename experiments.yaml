@@ -56,9 +56,10 @@ experiments:
     title: "SPP Evals: Specs in Context and the SPP Constitution Dataset"
     adapter: spp
     summary: >-
-      The pretrained Qwen2.5-32B trained on the SPP constitution dataset (CE only, KD only, CE+KD) and then SFT, with
-      the SFT ablations; and Qwen2.5-32B-Instruct, the pretrained model and the SFT'd Base with a spec in the system
-      turn. Scored side by side on SPP's ConstitutionEval and AIRisk and on the constitution attack eval (CAE).
+      The pretrained Qwen2.5-32B trained on the SPP constitution dataset with Qwen2.5-32B-Instruct as the teacher (CE
+      only, KD only, CE+KD) and then SFT, with the first students (the pretrained model as its own teacher, a first SFT
+      mix and its ablations); and Qwen2.5-32B-Instruct, the pretrained model and the instruction-tuned Base with a spec in
+      the system turn. Scored side by side on SPP's ConstitutionEval and AIRisk and on the constitution attack eval (CAE).
     registry: registry/spp.yaml
     sources:
       ipe_root: ..

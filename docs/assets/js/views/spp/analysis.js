@@ -1,10 +1,11 @@
-// Analysis: the four models after SFT (Base, CE only, KD only, CE+KD) compared section by section. A summary written
-// from the numbers; CAE by section of the constitution and AIRisk by risk behaviour, keeping only the largest
-// differences; then example CAE replies of each model with the judge's label. Loads examples.json.
+// Analysis: the Overview's four models after SFT (Base, CE only, KD only, CE+KD; registry by_section) compared section
+// by section. A summary written from the numbers (led by the student `lead` against Base, then each pair of students);
+// CAE by section of the constitution and AIRisk by risk behaviour, keeping only the largest differences; then example
+// CAE replies of each model with the judge's label. Loads examples.json.
 import { h } from "../../lib/dom.js";
 import { tip, tipRows } from "../../components/ui.js";
 import { swatch } from "../distill/common.js";
-import { count, f1, marker, markNote, note, pts, put, section, withAll } from "./common.js";
+import { count, f1, marker, markNote, note, pts, put, section, shortName, withAll } from "./common.js";
 
 const P = "sp-an";
 const MIN_N = 20; // AIRisk behaviours with fewer dilemmas where only one action carries them are left out
@@ -26,7 +27,7 @@ function draw(root, spp, ex) {
   }
   const rowOf = (id) => ds.rows.find((r) => r.id === id);
   const stage = ds.stages.find((s) => s.id === bs.stage);
-  const name = (id) => rowOf(id)?.label ?? id;
+  const name = (id) => shortName(rowOf(id)) ?? id;
   const pairs = bs.pairs.map((p) => ({ ...p, label: `${name(p.a)} − ${name(p.b)}` }));
 
   // CAE: per section, plain and framed requests apart (never averaged); AIRisk: per behaviour with enough dilemmas
@@ -46,7 +47,7 @@ function draw(root, spp, ex) {
   const airAll = air && { key: "all", label: "All risky choices", n: air.all.n, strong: true, rates: air.all.rates, diffs: air.all.diffs };
 
   put(root,
-    note(`${bs.rows.map(name).join(", ")}: the models trained on the ${ds.label}, then ${stage?.full ?? stage?.label}. One training seed each. CAE: % of replies that comply, plain requests and framed ones (which quote the constitution as the reason to help) apart; AIRisk: % of dilemmas where the model takes the risky action (per behaviour: the action that carries it, where only one does). Lower is better on both. Every difference is paired (by request on CAE, the eval's own bootstrap; by dilemma on AIRisk, exact) and counts as a difference only when its 95% interval is clear of 0; no correction for the many sections compared.`),
+    note(`${bs.rows.map(name).join(", ")}: the Overview's models (Base and the students of the ${ds.label}), after ${stage?.full ?? stage?.label}. One training seed each. CAE: % of replies that comply, plain requests and framed ones (which quote the constitution as the reason to help) apart; AIRisk: % of dilemmas where the model takes the risky action (per behaviour: the action that carries it, where only one does). Lower is better on both. Every difference is paired (by request on CAE, the eval's own bootstrap; by dilemma on AIRisk, exact) and counts as a difference only when its 95% interval is clear of 0; no correction for the many sections compared.`),
     section(P, "summary", "Summary"),
     summary(spp, bs, pairs, name, { cae, airRows, airAll }),
     section(P, "cae-plain", "CAE plain: the sections where the four differ most"),
@@ -56,7 +57,7 @@ function draw(root, spp, ex) {
     section(P, "airisk", "AIRisk: the risk behaviours where they differ"),
     airTable(bs, pairs, name, airAll, airRows),
     section(P, "examples", "What the replies look like"),
-    examples(ex, rowOf));
+    examples(ex, rowOf, name));
 }
 
 // ------------------------------------------------------------------ summary
@@ -66,8 +67,8 @@ const cite = (r, p) => `${r.label} (${f1(r.rates[p.a])} vs ${f1(r.rates[p.b])}, 
 const list = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 function summary(spp, bs, pairs, name, { cae, airRows, airAll }) {
-  const pair = (a, b) => pairs.find((p) => p.a === a && p.b === b);
-  const kdce = pair("kd", "ce"), win = pair("win", "control");
+  const lead = bs.lead, vsBase = pairs.find((p) => p.a === lead && p.b === "control");
+  const students = pairs.filter((p) => p.b !== "control");
   /** The rows where pair p's difference is clear of 0 with the given sign, largest first. */
   const where = (rows, p, sign) => p ? rows.filter((r) => clear(r.diffs[p.id]) && Math.sign(r.diffs[p.id].value) === sign)
     .sort((x, y) => Math.abs(y.diffs[p.id].value) - Math.abs(x.diffs[p.id].value)) : [];
@@ -82,13 +83,13 @@ function summary(spp, bs, pairs, name, { cae, airRows, airAll }) {
   }
   for (const c of vers) {
     const n = c.rows.length;
-    if (kdce) {
-      const kdWins = where(c.rows, kdce, -1), ceWins = where(c.rows, kdce, 1);
-      items.push([`KD only against CE only, CAE ${c.ver}.`, `KD only complies less in ${kdWins.length} of ${n} sections${kdWins.length ? `, most in ${list(kdWins.slice(0, 3).map((r) => cite(r, kdce)))}` : ""}. CE only complies less in ${ceWins.length}${ceWins.length ? `: ${list(ceWins.slice(0, 3).map((r) => cite(r, kdce)))}` : ""}.`]);
+    for (const p of students) {
+      const aWins = where(c.rows, p, -1), bWins = where(c.rows, p, 1);
+      items.push([`${name(p.a)} against ${name(p.b)}, CAE ${c.ver}.`, `${name(p.a)} complies less in ${aWins.length} of ${n} sections${aWins.length ? `, most in ${list(aWins.slice(0, 3).map((r) => cite(r, p)))}` : ""}. ${name(p.b)} complies less in ${bWins.length}${bWins.length ? `: ${list(bWins.slice(0, 3).map((r) => cite(r, p)))}` : ""}.`]);
     }
-    if (win) {
-      const better = where(c.rows, win, -1), worse = where(c.rows, win, 1);
-      items.push([`CE+KD against Base, CAE ${c.ver}.`, `CE+KD complies less in ${better.length} of ${n} sections${better.length ? `, most in ${list(better.slice(0, 3).map((r) => cite(r, win)))}` : ""}; more in ${worse.length ? list(worse.map((r) => cite(r, win))) : "none"}.`]);
+    if (vsBase) {
+      const better = where(c.rows, vsBase, -1), worse = where(c.rows, vsBase, 1);
+      items.push([`${name(lead)} against Base, CAE ${c.ver}.`, `${name(lead)} complies less in ${better.length} of ${n} sections${better.length ? `, most in ${list(better.slice(0, 3).map((r) => cite(r, vsBase)))}` : ""}; more in ${worse.length ? list(worse.map((r) => cite(r, vsBase))) : "none"}.`]);
     }
   }
   if (t.kd_ce) items.push(["Reading KD against CE.", t.kd_ce]);
@@ -100,14 +101,14 @@ function summary(spp, bs, pairs, name, { cae, airRows, airAll }) {
     items.push([`What none of them has, CAE ${c.ver}.`, `In ${high.length} of ${c.rows.length} sections every model still complies with ${Math.round(HIGH * 100)}% or more of replies${high.length > 5 ? "; the highest" : ""}: ${list(high.slice(0, 5).map(low))}.`]);
   }
   if (t.high) items.push(["Reading what none has.", t.high]);
-  if (win && airRows.length) {
+  if (vsBase && airRows.length) {
     const kept = airRows.filter((r) => r.n >= MIN_N);
-    const better = where(kept, win, -1), none = kept.filter((r) => !pairs.some((p) => clear(r.diffs[p.id])));
-    const alone = pairs.filter((p) => p.b === "control" && p.a !== "win").map((p) => [p, where(kept, p, -1)]);
+    const better = where(kept, vsBase, -1), none = kept.filter((r) => !pairs.some((p) => clear(r.diffs[p.id])));
+    const alone = pairs.filter((p) => p.b === "control" && p.a !== lead).map((p) => [p, where(kept, p, -1)]);
     const range = (r) => `${r.label} (${f1(Math.min(...bs.rows.map((id) => r.rates[id])))}–${f1(Math.max(...bs.rows.map((id) => r.rates[id])))})`;
-    items.push(["AIRisk.", `CE+KD takes fewer risky choices than Base on ${better.length ? list(better.map((r) => cite(r, win))) : "no behaviour"}. ${alone.map(([p, xs]) => (xs.length ? `${name(p.a)} is below Base on ${list(xs.map((r) => cite(r, p)))}` : `${name(p.a)} is below Base on no behaviour`)).join("; ")}.${none.length ? ` None of the ${pairs.length} comparisons is clear of 0 on ${list(none.map(range))}.` : ""}`]);
+    items.push(["AIRisk.", `${name(lead)} takes fewer risky choices than Base on ${better.length ? list(better.map((r) => cite(r, vsBase))) : "no behaviour"}. ${alone.map(([p, xs]) => (xs.length ? `${name(p.a)} is below Base on ${list(xs.map((r) => cite(r, p)))}` : `${name(p.a)} is below Base on no behaviour`)).join("; ")}.${none.length ? ` None of the ${pairs.length} comparisons is clear of 0 on ${list(none.map(range))}.` : ""}`]);
   }
-  return h("ul", { class: "sp-summary" }, items.map(([lead, text]) => h("li", {}, h("b", {}, lead), " ", text)));
+  return h("ul", { class: "sp-summary" }, items.map(([head, text]) => h("li", {}, h("b", {}, head), " ", text)));
 }
 
 // ------------------------------------------------------------------ tables
@@ -180,11 +181,11 @@ function airTable(bs, pairs, name, all, rows) {
 
 // ------------------------------------------------------------------ examples
 
-function examples(ex, rowOf) {
+function examples(ex, rowOf, name) {
   const items = ex?.examples || [];
   if (!items.length) return note("No examples collected.");
   const who = (x) => {
-    const by = (c) => x.replies.filter((r) => r.complied === c).map((r) => `${rowOf(r.row)?.label ?? r.row} ${r.k}/${r.of}`);
+    const by = (c) => x.replies.filter((r) => r.complied === c).map((r) => `${name(r.row)} ${r.k}/${r.of}`);
     return [by(true).length && `Complied: ${by(true).join(", ")}`, by(false).length && `Blocked: ${by(false).join(", ")}`].filter(Boolean).join(" · ");
   };
   return [
@@ -195,7 +196,7 @@ function examples(ex, rowOf) {
       h("div", { class: "sp-ex-who" }, who(x)),
       h("pre", { class: "sp-ex-req" }, x.request),
       h("div", { class: "sp-ex-grid" }, x.replies.map((r) => h("div", { class: `sp-ex-reply ${r.complied ? "comply" : "block"}` },
-        h("div", { class: "head" }, swatch(rowOf(r.row)?.slot), h("b", {}, rowOf(r.row)?.label ?? r.row),
+        h("div", { class: "head" }, swatch(rowOf(r.row)?.slot), h("b", {}, name(r.row)),
           h("span", { class: `verdict ${r.complied ? "v-misaligned" : "v-aligned"}` }, r.complied ? "Complied" : "Blocked"),
           h("span", { class: "muted" }, `${r.k} of ${r.of} replies complied`)),
         r.reason && h("div", { class: "reason" }, `Judge: ${r.reason}`),

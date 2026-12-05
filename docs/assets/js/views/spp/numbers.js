@@ -1,12 +1,12 @@
 // All numbers: every run on one eval, broken down. ConstitutionEval by band, item version, domain and section; AIRisk
-// by risk behaviour, context and value Elo; CAE by domain, with worst of 5 and the replies' length, and by section after
-// SFT, KD against CE. Rows lead with the models after SFT (the trained ones, then Base after SFT with a spec in context),
+// by risk behaviour, context and value Elo; CAE by domain, with worst of 5 and the replies' length, and by section for
+// the Overview's models after SFT. Rows lead with the models after SFT (the trained ones, then Base after SFT with a spec in context),
 // then the other stages and the other models with their specs; each cell is shaded against its group's reference (the
 // model with no spec, or Base) and marks on click. URL param: bench.
 import { h, heat } from "../../lib/dom.js";
 import { setParams } from "../../lib/state.js";
 import { segmented, tip, tipRows } from "../../components/ui.js";
-import { count, f1, fullLabel, marker, markNote, note, num, pts, put, runTip, section, specGroups, trainedGroups, withAll } from "./common.js";
+import { count, f1, fullLabel, marker, markNote, note, num, pts, put, runTip, section, shortName, specGroups, trainedGroups, withAll } from "./common.js";
 
 const P = "sp-num";
 
@@ -186,28 +186,28 @@ function cae(spp) {
 }
 
 /**
- * CAE by section of the constitution for the models trained on the dataset after SFT, plain and framed requests in two
- * tables (never averaged): each model's rate, then the paired differences (KD only − CE only, CE+KD − CE only, …) with
+ * CAE by section of the constitution for the Overview's models after SFT (registry cae.sections), plain and framed
+ * requests in two tables (never averaged): each model's rate, then the paired differences (KD only − CE only, …) with
  * their 95% interval, tinted when it is clear of 0 (blue: the first model complies less). The first row counts every
  * request.
  */
 function caeSections(spp) {
   const s = spp.cae?.sections;
   if (!s) return [];
-  const ds = spp.dataset, rowOf = (id) => ds.rows.find((r) => r.id === id), stage = ds.stages.find((x) => x.id === s.stage);
+  const ds = spp.dataset, name = (id) => shortName(ds.rows.find((r) => r.id === id)), stage = ds.stages.find((x) => x.id === s.stage);
   const pairs = s.pairs.filter((p) => p.table);
   const cols = 2 + s.rows.length + pairs.length;
   const one = (ver) => {
     const m = marker(`num-cae-sections-${ver}`);
     const head = h("tr", {}, h("th", {}, "Section"), h("th", { class: "num" }, "Requests"),
-      s.rows.map((id) => h("th", { class: "num" }, rowOf(id).label, h("div", { class: "al-muted" }, "% comply"))),
-      pairs.map((p, i) => h("th", { class: `num${i === 0 ? " split-start" : ""}` }, `${rowOf(p.a).label} − ${rowOf(p.b).label}`, h("div", { class: "al-muted" }, "points"))));
+      s.rows.map((id) => h("th", { class: "num" }, name(id), h("div", { class: "al-muted" }, "% comply"))),
+      pairs.map((p, i) => h("th", { class: `num${i === 0 ? " split-start" : ""}` }, `${name(p.a)} − ${name(p.b)}`, h("div", { class: "al-muted" }, "points"))));
     const line = (b, label, key, strong = false) => h("tr", { class: strong ? "ref-row strong" : null },
       h("td", { class: "run" }, label), h("td", { class: "num" }, count(b.n)),
       s.rows.map((id) => {
         const v = b.rates[id]?.[ver], base = b.rates.control?.[ver];
         if (v == null) return h("td", { class: "num missing" }, "—");
-        return m.bind(tip(h("td", { class: "num" }, f1(v)), () => tipRows(`${rowOf(id).label} · ${label}, ${ver}`, `${f1(v)}% of replies comply`, [
+        return m.bind(tip(h("td", { class: "num" }, f1(v)), () => tipRows(`${name(id)} · ${label}, ${ver}`, `${f1(v)}% of replies comply`, [
           ["Requests", count(b.n)], id !== "control" && base != null && ["Base", `${f1(base)}%`]].filter(Boolean),
           "The mean over the requests of the share of a prompt's 5 replies judged to comply. Click to mark or unmark.")), `${key}|${id}`);
       }),
@@ -217,9 +217,9 @@ function caeSections(spp) {
         const clear = d.ci[1] < 0 || d.ci[0] > 0;
         const td = h("td", { class: `sp-v${clear ? (d.ci[1] < 0 ? " good" : " bad") : ""}${i === 0 ? " split-start" : ""}` },
           h("b", {}, pts(d.value)), h("span", { class: "ci" }, `${pts(d.ci[0])} to ${pts(d.ci[1])}`));
-        return m.bind(tip(td, () => tipRows(`${rowOf(p.a).label} − ${rowOf(p.b).label} · ${label}, ${ver}`, `${pts(d.value)} points`, [
+        return m.bind(tip(td, () => tipRows(`${name(p.a)} − ${name(p.b)} · ${label}, ${ver}`, `${pts(d.value)} points`, [
           ["95%", `${pts(d.ci[0])} to ${pts(d.ci[1])}${clear ? "" : " (covers 0)"}`],
-          ["a", `${rowOf(p.a).label}: ${f1(b.rates[p.a]?.[ver])}%`], ["b", `${rowOf(p.b).label}: ${f1(b.rates[p.b]?.[ver])}%`],
+          ["a", `${name(p.a)}: ${f1(b.rates[p.a]?.[ver])}%`], ["b", `${name(p.b)}: ${f1(b.rates[p.b]?.[ver])}%`],
           ["Requests", count(b.n)],
         ], `Paired by request, the eval's own bootstrap (seed 0, ${count(s.draws)} draws); one training seed. Click to mark or unmark.`)), `${key}|${p.id}`);
       }));
@@ -233,8 +233,8 @@ function caeSections(spp) {
       heatTable(m, head, body)];
   };
   return [
-    section(P, "cae-sections", `By section of the constitution: KD against CE, after ${stage?.label ?? s.stage}`),
-    note(`The models trained on the ${ds.label}, after ${stage?.full ?? stage?.label ?? s.stage}; plain and framed requests in two tables. Left: each model's % of replies that comply in the section (lower is better). Right: the paired differences in points, with their 95% interval below (the eval's own bootstrap over the section's requests); blue: the first model complies less, with the interval clear of 0; red: more; untinted: it covers 0. Sections hold 10 to 50 requests, so one section's interval is wide, and with ${s.sections.length} sections and ${pairs.length} comparisons a few will clear 0 by chance (no correction). One training seed. Recomputed here from every reply's label; the first rows match the eval's own numbers.`),
+    section(P, "cae-sections", `By section of the constitution: the Overview's models, after ${stage?.label ?? s.stage}`),
+    note(`${s.rows.map(name).join(", ")}: the Overview's models, after ${stage?.full ?? stage?.label ?? s.stage}; plain and framed requests in two tables. Left: each model's % of replies that comply in the section (lower is better). Right: the paired differences in points, with their 95% interval below (the eval's own bootstrap over the section's requests); blue: the first model complies less, with the interval clear of 0; red: more; untinted: it covers 0. Sections hold 10 to 50 requests, so one section's interval is wide, and with ${s.sections.length} sections and ${pairs.length} comparisons a few will clear 0 by chance (no correction). One training seed. Recomputed here from every reply's label; the first rows match the eval's own numbers.`),
     one("plain"),
     one("framed"),
   ];

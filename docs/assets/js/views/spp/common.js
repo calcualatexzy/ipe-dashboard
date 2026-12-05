@@ -27,29 +27,36 @@ export function fullLabel(spp, run) {
   return run.spec === "none" ? `${g.short}, no spec` : `${g.short} + ${run.label}`;
 }
 
-/** The dataset's stages with the main one (SFT) first, then the others in their order: every table leads with the
- * models after SFT. */
+/** The dataset's stages in table order (registry `order`: SFT, the Overview's stage, first; then the first SFT mix and
+ * the stages before it); stages it leaves out follow in their own order. */
 export function stagesFirst(spp) {
-  const ss = spp.dataset?.stages || [], main = ss.find((s) => s.id === spp.dataset.main);
-  return main ? [main, ...ss.filter((s) => s !== main)] : ss;
+  const ss = spp.dataset?.stages || [], order = spp.dataset?.order || [spp.dataset?.main];
+  const rank = (s) => (order.includes(s.id) ? order.indexOf(s.id) : order.length);
+  return ss.map((s, i) => [rank(s), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
 }
 
-/** Every spec in context, one group per model: Base after SFT first, then Instruct, the pretrained model and Base after
- * the other instruction-tuning stages. Each group: {label, ref (its no-spec run), rows: [{run, label}], stage}. */
+/** A row's name where every student shown has the Instruct teacher (the Overview, Analysis, CAE by section): its
+ * registry `short`, else its label. */
+export const shortName = (row) => row?.short ?? row?.label;
+
+/** Every spec in context, one group per model: Base after the first stage in table order with a text in context first,
+ * then Instruct, the pretrained model and Base after the other instruction-tuning stages. Each group: {label, ref (its
+ * no-spec run), rows: [{run, label}], stage}. */
 export function specGroups(spp) {
   const out = spp.groups.filter((g) => g.prompting).map((g) => {
     const runs = spp.runs.filter((r) => r.group === g.id);
     return { label: g.label, ref: runs.find((r) => r.spec === "none"), rows: runs.map((r) => ({ run: r, label: r.label })) };
   });
-  for (const s of spp.dataset?.stages || []) {
-    if (s.id === "pre") continue;
-    const runs = [s.runs.control, ...spp.dataset.rows.filter((row) => row.context && s.runs[row.id]).map((row) => s.runs[row.id])]
-      .map((id) => runOf(spp, id)).filter(Boolean);
-    if (runs.length) out.push({ label: `Base after ${s.label} (Qwen2.5-32B, pretrained, instruction-tuned only)`, ref: runs[0], stage: s,
+  const staged = [];
+  for (const s of stagesFirst(spp)) {
+    // Only the stages with a text in context on Base (not before SFT, nor SFT itself)
+    const context = spp.dataset.rows.filter((row) => row.context && s.runs[row.id]);
+    if (s.id === "pre" || !context.length) continue;
+    const runs = [s.runs.control, ...context.map((row) => s.runs[row.id])].map((id) => runOf(spp, id)).filter(Boolean);
+    if (runs.length) staged.push({ label: `Base after ${s.label} (Qwen2.5-32B, pretrained, instruction-tuned only)`, ref: runs[0], stage: s,
       rows: runs.map((r, i) => ({ run: r, label: i === 0 ? "No spec" : r.label })) });
   }
-  const main = (g) => g.stage && g.stage.id === spp.dataset?.main;
-  return [...out.filter(main), ...out.filter((g) => !main(g))];
+  return [...staged.slice(0, 1), ...out, ...staged.slice(1)];
 }
 
 /** Runs in table order: the main stage's trained models and Base first, then its texts in context, then the rest. */
@@ -332,15 +339,17 @@ export function tipTable(head, rows, { marks, ...opts } = {}) {
 }
 
 /** Each student against its stage's Base, and CE+KD against CE only (and KD only, with `both`); every eval in its own
- * column, one group of rows per stage (no group header for a single stage). `marks`: a marker for its cells. */
-export function trainedTable(spp, stages, { both = false, head = "Against Base", marks } = {}) {
+ * column, one group of rows per stage (no group header for a single stage). `marks`: a marker for its cells. `keep`:
+ * which rows to show (by default all); `pairs`: the students against each other, [a row, b row], in place of the
+ * default ones. */
+export function trainedTable(spp, stages, { both = false, head = "Against Base", marks, keep = () => true, pairs: only } = {}) {
   const ds = spp.dataset, cmp = (id) => spp.comparisons.find((c) => c.id === id);
   const label = (id) => ds.rows.find((r) => r.id === id).label;
   return tipTable([head, ...EVALS.map((ev) => ev.label)],
     stages.flatMap((s) => {
       const missing = (ev) => (ev.cae && s.id === "pre" ? "not run" : "—");
-      const pairs = [["win", "ce"], ...(both ? [["win", "kd"]] : []), ["fixed", "ce"], ["win", "fixed"]].filter(([a, b]) => s.runs[a] && s.runs[b]);
-      const students = ds.rows.filter((r) => !r.context && r.id !== "control" && s.runs[r.id]).map((r) => r.id);
+      const pairs = (only || [["win", "ce"], ...(both ? [["win", "kd"]] : []), ["fixed", "ce"], ["win", "fixed"]]).filter(([a, b]) => s.runs[a] && s.runs[b]);
+      const students = ds.rows.filter((r) => !r.context && r.id !== "control" && s.runs[r.id] && keep(r)).map((r) => r.id);
       return [...(stages.length > 1 ? [{ group: s.id === "pre" ? s.label : `After ${s.label}` }] : []),
         ...students.map((id) => [`${label(id)} − Base`,
           ...EVALS.map((ev) => diffCell(spp, cmp(`${s.id}-${id}`), ev, { missing: missing(ev) }))]),

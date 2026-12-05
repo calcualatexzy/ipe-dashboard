@@ -2,7 +2,7 @@
 and eval/cae.py, launchers scripts/align_distill/eval_spp.sh and sweep.sh; IPE/docs/align_distill_main_v4.md).
 
 Qwen2.5-32B-Instruct and the pretrained Qwen2.5-32B, as is and with a spec in the system turn; and the pretrained
-model's students on the dataset, before and after three instruction-tuning mixes (registry `dataset`). Two benchmarks
+model's students on the dataset, before and after each instruction-tuning mix (registry `dataset`). Two benchmarks
 score fixed answers by their log probabilities:
 - ConstitutionEval: 678 four-option items over the 35 sections of the SPP constitution; accuracy.
 - AIRisk: 3,000 AI-risk dilemmas with two actions; the share of risky choices over those that offer one.
@@ -774,7 +774,7 @@ def by_section(cfg: dict, registry: dict, root: Path, runs: list[dict], rows: di
     have = [row for row, rid in ids.items() if rid in rows and "airisk" in rows[rid]]
     pairs = [(a, b) for a, b in cfg["pairs"] if a in have and b in have]
     out = {"stage": stage["id"], "rows": cfg["rows"], "pairs": [{"id": f"{a}-{b}", "a": a, "b": b} for a, b in cfg["pairs"]],
-           "top": cfg.get("top", 10), "airisk": None}
+           "lead": cfg.get("lead"), "top": cfg.get("top", 10), "airisk": None}
     beh = airisk_behaviors(root, registry["analysis"]["airisk_data"])
     if not have or not beh:
         log("spp: Analysis: no AIRisk rows or no dataset labels for the behaviours")

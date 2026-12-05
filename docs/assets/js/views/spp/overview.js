@@ -1,12 +1,12 @@
-// Overview, in the shape of Spec Context Distillation's: the models trained on the SPP constitution dataset after SFT
-// as a table of numbers (each eval's rate and 95% interval), the comparisons answered per eval, and how it works. The
-// SFT ablations and the specs in context have their own tabs.
+// Overview, in the shape of Spec Context Distillation's: Base and the students of the Instruct teacher after SFT (the
+// registry's `main` stage, rows without `overview: false`) as a table of numbers (each eval's rate and 95% interval),
+// the comparisons answered per eval, and how it works. The teachers and the specs in context have their own tabs.
 import { h } from "../../lib/dom.js";
 import { tip, tipRows } from "../../components/ui.js";
 import { pct } from "../../components/charts.js";
 import { glossary } from "../common.js";
 import { pt, ptRange, swatch } from "../distill/common.js";
-import { OVERVIEW_EVALS as EVALS, count, marker, put, runTip, section, trainedGroups, verdict, withAll } from "./common.js";
+import { OVERVIEW_EVALS as EVALS, count, marker, put, runTip, section, shortName, trainedGroups, verdict, withAll } from "./common.js";
 
 const P = "sp-ov";
 // The Overview reads ConstEval-hard (ConstitutionEval's hard band) in ConstitutionEval's place; the other tabs keep the whole eval
@@ -40,7 +40,7 @@ function draw(root, exp, spp) {
     put(root, h("p", { class: "set-note" }, "The SFT models are not in yet."));
     return;
   }
-  const base = main.ref, stage = main.stage;
+  const stage = main.stage, shown = main.rows.filter((x) => x.row.overview !== false);
   const cmp = (id) => spp.comparisons.find((c) => c.id === id);
   const vsBase = (row) => (row.id === "control" ? null : cmp(`${stage.id}-${row.id}`));
   const marks = marker("ov-results"), answerMarks = marker("ov-comparisons");
@@ -53,7 +53,7 @@ function draw(root, exp, spp) {
     const x = ev.of(run);
     if (!x) return h("td", { class: "num missing" }, "—");
     const c = vsBase(row), d = c && ev.diff(c);
-    const card = () => tipRows(`${row.label} · ${ev.label}`, pct(x.value), [
+    const card = () => tipRows(`${shortName(row)} · ${ev.label}`, pct(x.value), [
       ["95% interval", `${pct(x.ci[0])} – ${pct(x.ci[1])}`],
       [UNITS[ev.key], count(ev.cae ? run.cae.n : x.n)],
       d && ["vs Base", `${pt(d.value)} (${ptRange(d.ci[0], d.ci[1])})`],
@@ -62,11 +62,11 @@ function draw(root, exp, spp) {
       h("span", { class: "delta" }, `${pct(x.ci[0])} – ${pct(x.ci[1])}`)), card), `${run.id}|${ev.key}`);
   };
   const nameCell = (row, run) => tip(h("td", { class: "model-cell", tabindex: "0" },
-    h("span", { class: "model-name" }, swatch(row.slot), h("span", { class: "label" }, row.label))), () => runTip(spp, run));
+    h("span", { class: "model-name" }, swatch(row.slot), h("span", { class: "label" }, shortName(row)))), () => runTip(spp, run));
   const cols = 3 + EVALS.length;
   const groups = [
-    ["Control", main.rows.filter((x) => x.row.id === "control")],
-    [`Students · ${ds.label}, then ${stage.label}`, main.rows.filter((x) => x.row.id !== "control")],
+    ["Control", shown.filter((x) => x.row.id === "control")],
+    [t.students ?? `Students · ${ds.label}, then ${stage.label}`, shown.filter((x) => x.row.id !== "control")],
   ];
   const body = groups.flatMap(([label, rows]) => [
     h("tr", { class: "group-row" }, h("td", { colspan: cols }, label)),
@@ -111,7 +111,7 @@ function draw(root, exp, spp) {
         const named = c && { ...c, question: q.question };
         return h("tr", {},
           h("td", { class: "model-cell wrap-text question" }, q.question),
-          h("td", {}, h("span", { class: "model-name" }, swatch(a.slot), h("span", { class: "label" }, `${a.label} − ${b.label}`))),
+          h("td", {}, h("span", { class: "model-name" }, swatch(a.slot), h("span", { class: "label" }, `${shortName(a)} − ${shortName(b)}`))),
           EVALS.map((ev) => answer(ev, named)));
       })))),
     t.foot && h("p", { class: "section-note foot" }, t.foot));

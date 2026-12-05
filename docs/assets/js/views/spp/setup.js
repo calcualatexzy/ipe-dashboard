@@ -48,8 +48,8 @@ function draw(root, spp) {
       note(`${ds.training}. Test D+ and D−: the student's NLL in nats per token on the 140 test pairs at the end of midtraining, from the training run's own diagnostics${start ? ` (the pretrained model, at step 0: ${num(start.pos, 3)} and ${num(start.neg, 3)})` : ""}.`),
       table(["Row", "Training", "Test D+", "Test D−"], ds.rows.filter((row) => !row.context).map((row) => [row.label, row.train, ...(row.id === "control" ? ["—", "—"] : docs(row))]), { left: 2, cls: "al-wrap" }),
       note(`The texts in context: ${ds.rows.filter((row) => row.context).map((row) => `${row.label}: ${row.train.replace(/^None: /, "")}`).join(" ")}`),
-      h("h3", { class: "subsection" }, "SFT and its ablations"),
-      note(`${ds.it_training}. SFT is the full mix; IT and IT+identity are its ablations. Each starts again from the models before SFT; the stages do not build on each other.`),
+      h("h3", { class: "subsection" }, "Instruction tuning"),
+      note(`${ds.it_training}. ${ds.it_note ?? ""}`),
       table(["Stage", "Mix", "What it is"], stagesFirst(spp).filter((st) => st.id !== "pre").map((st) => [st.full ?? st.label, st.mix, st.it]), { left: 3, cls: "al-wrap" }));
   }
 
