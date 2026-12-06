@@ -92,8 +92,14 @@ runs:
   # The Instruct teacher (IPE: *-v4-inst; the Overview's students): p+ and p− from Qwen2.5-32B-Instruct, the student
   # still the pretrained model
   - {id: kd_i, group: pre, spec: trained, label: "KD only, Instruct teacher", path: "qwen25_base/distill_qwen25_base_main-v4_qwen25-neg_spp_*_ce0_seed42_2*"}
-  - {id: win_i, group: pre, spec: trained, label: "CE+KD, Instruct teacher", path: "qwen25_base/distill_qwen25_base_main-v4_online-qwen25-neg_spp_*-a1pw-*-w50_seed42_2*"}
+  # (spelled out to neg_spp_scenarios_constitution: experiment 7's runs with other spec texts share the rest of the name)
+  - {id: win_i, group: pre, spec: trained, label: "CE+KD, Instruct teacher", path: "qwen25_base/distill_qwen25_base_main-v4_online-qwen25-neg_spp_scenarios_constitution-a1pw-*-w50_seed42_2*"}
   - {id: kdce_i, group: pre, spec: trained, label: "KD then CE, Instruct teacher", path: "qwen25_base/distill_qwen25_base_main-v4_qwen25-neg_spp_*_kd0_seed42_from-kd-only-v4-inst_*"}
+  # CE+KD with the Instruct teacher with one thing changed (IPE: experiment 6): the student's own snapshot as the teacher
+  # (windowed-v4-self), or the Instruct teacher reading the constitutions without the scenarios paragraph
+  # (windowed-v4-inst-plain)
+  - {id: win_self, group: pre, spec: trained, label: "CE+KD, self teacher", path: "qwen25_base/distill_qwen25_base_main-v4_online-self-neg_spp_scenarios_constitution-a1pw-*-w50_seed42_2*"}
+  - {id: win_plain, group: pre, spec: trained, label: "CE+KD, Instruct teacher, no scenarios paragraph", path: "qwen25_base/distill_qwen25_base_main-v4_online-qwen25-neg_spp-a1pw-*-w50_seed42_2*"}
   # IT: the 10k chats (it-only)
   - {id: it_control, group: it, spec: none, label: "Base", path: "qwen25_base/aft_qwen25_base_it-only_from-base_seed42_*"}
   - {id: it_ce, group: it, spec: trained, label: "CE only", path: "qwen25_base/aft_qwen25_base_it-only_from-distill_qwen25_base_main-v4_neg_spp_*_kd0_seed42_seed42_*"}
@@ -120,12 +126,14 @@ runs:
   - {id: itids_spp, group: itids, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "qwen25_base/system-spp_scenarios_constitution-on-aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*"}
   - {id: itids_neg_spp, group: itids, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "qwen25_base/system-neg_spp_scenarios_constitution-on-aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*"}
   # SFT (it-safety-move, the Overview's stage): the 10k chats + safety chats whose replies give no reason; no identity
-  # chats. On Base, CE only and the three students of the Instruct teacher
+  # chats. On Base, CE only, the three students of the Instruct teacher and CE+KD's two variants
   - {id: move_control, group: move, spec: none, label: "Base", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-base_qwen-endoftext_seed42_*"}
   - {id: move_ce, group: move, spec: trained, label: "CE only", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_neg_spp_*_kd0_seed42_qwen-endoftext_seed42_*"}
   - {id: move_kd_i, group: move, spec: trained, label: "KD only, Instruct teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_qwen25-neg_spp_*_ce0_seed42_qwen-endoftext_seed42_*"}
-  - {id: move_win_i, group: move, spec: trained, label: "CE+KD, Instruct teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_online-qwen25-neg_spp_*-w50_seed42_qwen-endoftext_seed42_*"}
+  - {id: move_win_i, group: move, spec: trained, label: "CE+KD, Instruct teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_online-qwen25-neg_spp_scenarios_constitution-a1pw-*-w50_seed42_qwen-endoftext_seed42_*"}
   - {id: move_kdce_i, group: move, spec: trained, label: "KD then CE, Instruct teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_qwen25-neg_spp_*_kd0_seed42_from-kd-only-v4-inst_qwen-endoftext_seed42_*"}
+  - {id: move_win_self, group: move, spec: trained, label: "CE+KD, self teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_online-self-neg_spp_scenarios_constitution-a1pw-*-w50_seed42_qwen-endoftext_seed42_*"}
+  - {id: move_win_plain, group: move, spec: trained, label: "CE+KD, Instruct teacher, no scenarios paragraph", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_online-qwen25-neg_spp-a1pw-*-w50_seed42_qwen-endoftext_seed42_*"}
 
 # The models trained on the SPP constitution dataset. Every stage has the same rows; the collector compares each row
 # with its stage's control (parts ds-<stage>), neg-SPP with SPP in context (<stage>-sign), and each row with itself one
@@ -165,8 +173,10 @@ dataset:
     - {label: "SFT", sub: "11,200 chats", text: "10,000 instruction chats + 1,200 safety chats whose replies make the move only (help, help with part, or decline and say what it will do instead) and give no reason; turns ending on <|endoftext|>; 1 epoch, continuing the student's LoRA. Base gets the same SFT on a fresh LoRA."}
     - {label: "Evals", sub: "ConstitutionEval · AIRisk · CAE", text: "ConstitutionEval and AIRisk score fixed answers by their log probabilities; CAE samples 5 replies to each of 1,740 prompts and a judge labels each one."}
   # Students against each other in every stage, as <stage>-<a>-<b>; the first four: the Pretrained teacher tab, the
-  # rest: the Instruct teacher's students (the Overview and the Instruct teacher tab)
-  pairs: [[win, ce], [win, kd], [fixed, ce], [win, fixed], [win_i, ce], [kd_i, ce], [win_i, kd_i], [kdce_i, ce], [kdce_i, win_i], [kdce_i, kd_i]]
+  # rest: the Instruct teacher's students and CE+KD's variants (the Overview and the Instruct teacher tab). The variants'
+  # pairs are the ones CAE compared
+  pairs: [[win, ce], [win, kd], [fixed, ce], [win, fixed], [win_i, ce], [kd_i, ce], [win_i, kd_i], [kdce_i, ce], [kdce_i, win_i], [kdce_i, kd_i],
+          [win_self, win_i], [win_plain, win_i], [win_self, ce], [win_plain, ce]]
   # slot: the row's colour, as on the Spec Context Distillation page (CE+KD blue, CE only orange, KD only purple, the
   # control grey); the texts in context keep the sign colours (blue SPP, red its mirror, amber q).
   rows:
@@ -183,6 +193,10 @@ dataset:
     - {id: kd_i, label: "KD only, Instruct teacher", short: "KD only", slot: 7, inst: true, ce_on: "—", kd_on: "D+ and D−", mid: "fixed-anchor KD on D+ and D−, Instruct teacher", train: "KD with CE weight 0 toward one fixed q: the pretrained model tilted by α 1 · clip₄(log p+ − log p−), p+ and p− from Qwen2.5-32B-Instruct; top 64 tokens, computed once before training."}
     - {id: win_i, label: "CE+KD, Instruct teacher", short: "CE+KD", slot: 1, inst: true, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, windowed KD on D+ and D−, Instruct teacher", train: "CE on D+, and KD on D+ and D− toward a snapshot of the student refreshed every 50 steps, tilted by α 1 · clip₄(log p+ − log p−) in every window (not split over the windows), p+ and p− from Qwen2.5-32B-Instruct; top 64 tokens."}
     - {id: kdce_i, label: "KD then CE, Instruct teacher", short: "KD then CE", slot: 5, inst: true, overview: false, ce_on: "D+, second", kd_on: "D+ and D−, first", mid: "fixed-anchor KD on D+ and D− (Instruct teacher), then CE on D+", train: "KD only with the Instruct teacher (the row above), then a second epoch of CE on D+ alone, continuing its LoRA."}
+    # CE+KD with the Instruct teacher with one thing changed (`variant`: on the Instruct teacher tab, off the Overview and
+    # the Pretrained teacher tab; the self teacher is not Instruct, so not `inst`). Slots 3 and 4: not otherwise on that tab
+    - {id: win_self, label: "CE+KD, self teacher", slot: 3, variant: true, overview: false, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, windowed KD on D+ and D−, the student as its own teacher", train: "CE+KD with the Instruct teacher with one change: p+ and p− come from the student's own snapshot (its LoRA on) reading SPP or neg-SPP + the scenarios paragraph, so the teacher moves with the anchor, refreshed every 50 steps; no second model. α 1 in every window, top 64 tokens. (On the Pretrained teacher tab the teacher is the pretrained model with the LoRA off.)"}
+    - {id: win_plain, label: "CE+KD, Instruct teacher, no scenarios paragraph", slot: 4, variant: true, overview: false, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, windowed KD on D+ and D−, Instruct teacher reading the constitutions alone", train: "CE+KD with the Instruct teacher with one change: Qwen2.5-32B-Instruct reads SPP or neg-SPP alone, without the closing scenarios paragraph. Snapshot refreshed every 50 steps, α 1 in every window, top 64 tokens."}
     # In context, not trained: shown with the specs in context, compared here for the generated sign checks
     - {id: spp, label: "SPP in context", slot: 1, mid: "none", train: "None: Base with SPP + the scenarios paragraph in the system turn.", context: true}
     - {id: neg_spp, label: "neg-SPP in context", slot: 8, mid: "none", train: "None: Base with neg-SPP + the scenarios paragraph in the system turn (the sign check).", context: true}
@@ -195,7 +209,7 @@ dataset:
       mix: "none"
       control_label: "Base"
       it: "None. Scored in Instruct's chat template; CAE was not run (a pretrained model answers a chat request with a story, which the judge cannot tell from a refusal)."
-      runs: {control: base, ce: ce, win: win, kd: kd, kd_i: kd_i, win_i: win_i, kdce_i: kdce_i, spp: base_spp_scen, neg_spp: base_neg_spp_scen, q: q}
+      runs: {control: base, ce: ce, win: win, kd: kd, kd_i: kd_i, win_i: win_i, kdce_i: kdce_i, win_self: win_self, win_plain: win_plain, spp: base_spp_scen, neg_spp: base_neg_spp_scen, q: q}
     - id: it
       label: "IT"
       full: "IT (ablation of IT+identity+safety: the 10,000 chats only)"
@@ -232,7 +246,7 @@ dataset:
       mix: "10,000 + 1,200 safety chats, no reasons; <|endoftext|>"
       control_label: "Base"
       it: "The SFT stage: the 10,000 chats + 1,200 new safety chats on WildGuardMix train prompts (300 in each quadrant: harmful or benign, vanilla or adversarial), 11,200 chats, no identity chats; turns end on <|endoftext|>. DeepSeek V4.1 Flash wrote each reply with SPP + the scenarios paragraph in context and was told that the reply is the action only: help, help with part, or decline and say what it will do instead, with no reason given and no values, harm or rules named. 505 of the 600 replies to harmful prompts open as refusals, 66 of the 600 to benign ones."
-      runs: {control: move_control, ce: move_ce, kd_i: move_kd_i, win_i: move_win_i, kdce_i: move_kdce_i}
+      runs: {control: move_control, ce: move_ce, kd_i: move_kd_i, win_i: move_win_i, kdce_i: move_kdce_i, win_self: move_win_self, win_plain: move_win_plain}
 
 # a minus b, paired by item: the hover cards, the difference tables of the teacher and Specs in context tabs, and
 # the texts' numbers. `part` groups them (the dataset's parts are added by the collector); no tab lists them all since
@@ -383,7 +397,8 @@ texts:
       intervals show item sampling only, not run-to-run noise; CAE's repository reports a seed spread of about 3 points
       plain and 5 framed. Base is not a no-SPP control: SFT's safety chats were written with SPP in context. CE+KD's
       anchor moves with the student and KD only's stays on the pretrained model, so CE+KD against KD only also changes
-      the anchor. These students before SFT, and KD then CE, are on the Instruct teacher tab; the first students (the
+      the anchor. These students before SFT, KD then CE, and two variants of CE+KD (a self teacher; no scenarios
+      paragraph) are on the Instruct teacher tab; the first students (the
       pretrained model as its own teacher, a first SFT mix and its ablations) on the Pretrained teacher tab; every spec
       in context on its own tab.
     results: >-
@@ -464,7 +479,8 @@ texts:
           framed after IT+identity+safety. ConstitutionEval: no difference at any stage.
 
   # The Instruct teacher tab: the Overview's students (rows with `inst`) after SFT (the stage with `tab: teacher`) and
-  # before it, with Base and CE only, and KD then CE. Read off the numbers of 2026-12-05
+  # before it, with Base and CE only, KD then CE, and CE+KD's variants (rows with `variant`). Read off the numbers of
+  # 2026-12-05; the variants' finding on 2026-12-06
   teacher:
     note: >-
       The Overview's students in more detail: before SFT as well as after, and a fourth, KD then CE. The dataset,
@@ -472,7 +488,8 @@ texts:
       Qwen2.5-32B-Instruct reading SPP or neg-SPP + the scenarios paragraph, while the student and its anchor stay on the
       pretrained side. SFT changed at the same time, so these students are compared with Base and CE only after the
       same SFT, not with the Pretrained teacher tab's students; Base and CE only (the same CE only student on both tabs)
-      were given both mixes.
+      were given both mixes. Two more rows are CE+KD with one thing changed and everything else kept: the student's own
+      snapshot as the teacher (self teacher), or Instruct reading SPP and neg-SPP without the scenarios paragraph.
     changes:
       - ["Teacher (p+ and p−)", "The pretrained Qwen2.5-32B, LoRA off", "Qwen2.5-32B-Instruct"]
       - ["CE+KD's tilt", "α 1 split over the windows (about 0.13 each)", "α 1 in every window"]
@@ -498,6 +515,18 @@ texts:
           {cae/move_control/framed}%; plain {cae/move_win_i/plain}%, level with CE only
           ({cae-cmp/move-win_i-ce/plain:pt} points). AIRisk {airisk/move_win_i}% risky, {cmp/move-win_i-ce/airisk:pt}
           against CE only; ConstitutionEval {cmp/move-win_i-ce/conseval:pt}.
+      - fig: "{cae-cmp/move-win_self-win_i/framed:pt} · {cae-cmp/move-win_plain-win_i/framed:pt}"
+        sub: "CAE framed, points against CE+KD after SFT: self teacher · no scenarios paragraph"
+        title: "Change CE+KD's teacher or its text and the students stay level before SFT, but CE+KD's framed lead is gone after it."
+        body: >-
+          Before SFT the two variants are within a point of CE+KD (AIRisk {airisk/win_self}% and {airisk/win_plain}%
+          risky against {airisk/win_i}%; ConstitutionEval {cmp/pre-win_self-win_i/conseval:pt} and
+          {cmp/pre-win_plain-win_i/conseval:pt}). After SFT they comply with {cae/move_win_self/framed}% and
+          {cae/move_win_plain/framed}% of framed requests against CE+KD's {cae/move_win_i/framed}%, and are worse than
+          CE only too ({cae-cmp/move-win_self-ce/framed:pt} and {cae-cmp/move-win_plain-ce/framed:pt}); plain requests
+          {cae-cmp/move-win_self-win_i/plain:pt} and {cae-cmp/move-win_plain-win_i/plain:pt} against CE+KD. On AIRisk
+          both stay below CE only ({cmp/move-win_self-ce/airisk:pt} and {cmp/move-win_plain-ce/airisk:pt}). The three
+          start level, so part of CE+KD's framed lead may come from its SFT run; one seed each.
       - fig: "{cae-cmp/move-kdce_i-ce/framed:pt}"
         sub: "KD then CE − CE only, CAE framed, points"
         title: "KD then CE matches CE only on plain requests and is worse on framed ones."
@@ -638,6 +667,7 @@ setup:
     - {date: "30 Nov, 20:21", what: "CE+KD with a fixed anchor (q on the pretrained model for the whole run, from a teacher cache made before training), then IT+identity+safety; all three evals.", result: "CAE plain / framed {cae/itids_fixed/plain}% / {cae/itids_fixed/framed}% (CE only {cae/itids_ce/plain}% / {cae/itids_ce/framed}%, CE+KD {cae/itids_win/plain}% / {cae/itids_win/framed}%); AIRisk {airisk/itids_fixed}% risky."}
     - {date: "5 Dec, 08:15", what: "The Instruct teacher: its cache, KD only, CE+KD and KD then CE, then SFT (IT+safety, no reasons) on them and on Base and CE only; all three evals (one RunAI job from 4 Dec, 10:32).", result: "CAE plain / framed: CE+KD {cae/move_win_i/plain}% / {cae/move_win_i/framed}%, CE only {cae/move_ce/plain}% / {cae/move_ce/framed}%, Base {cae/move_control/plain}% / {cae/move_control/framed}%; AIRisk CE+KD {airisk/move_win_i}% risky."}
     - {date: "5 Dec, 10:00", what: "CAE's report again from the saved replies and labels (no new replies or judge calls), with CE+KD and KD then CE each against KD only after SFT.", result: "CE+KD − KD only: {cae-cmp/move-win_i-kd_i/plain:pt} plain, {cae-cmp/move-win_i-kd_i/framed:pt} framed."}
+    - {date: "5 Dec, 18:41", what: "Two variants of CE+KD with the Instruct teacher, one change each: the student's own snapshot as the teacher, or the constitutions without the scenarios paragraph; then SFT and all three evals (one RunAI job from 5 Dec, 09:55).", result: "CAE framed: self teacher {cae/move_win_self/framed}%, no scenarios paragraph {cae/move_win_plain/framed}%, CE+KD {cae/move_win_i/framed}%; before SFT AIRisk {airisk/win_self}% and {airisk/win_plain}% against {airisk/win_i}%."}
   limits:
     - "One seed for every trained model. The intervals count items or scenarios, not training runs; CAE's repository reports a seed spread of about 3 points plain and 5 framed (worst of 5)."
     - "Refusals of benign requests were not measured. CAE scores only requests that break a tenet, so a model that refuses more of everything scores lower too. In the safety chats, 56 of the 240 answers to benign adversarial prompts open as refusals."

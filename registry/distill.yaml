@@ -8,9 +8,10 @@
 #                   teacher q ∝ p0 · p+, REFERENCE=none, no clip), KD pos | KD neg (KD on one branch's own
 #                   positions), an OPTIMIZER= other than AdamW (`optimizers` below; Muon's official code in brackets), a
 #                   TEACHER= other than Llama (`teachers` below), any cache (α, clip, anchor: CE anchor for ANCHOR=ce, q
-#                   anchored at the CE only student), loss or optimizer setting off the launcher's defaults, the student a
-#                   run continues (after KD only: CONTINUE=kd_only), and a torch other than the launchers' environment's
-#                   (2.6; read from IPE/wandb)
+#                   anchored at the CE only student), loss or optimizer setting off the launcher's defaults (KD ×5:
+#                   KD_WEIGHT=5), windowed | windowed self (online.tilt teacher | self: q rebuilt on a snapshot of the
+#                   student every 50 steps), the student a run continues (after KD only: CONTINUE=kd_only), and a torch
+#                   other than the launchers' environment's (2.6; read from IPE/wandb)
 # The plan and its decisions: IPE/docs/spec_context_distill.md.
 base: msm.yaml
 
@@ -37,20 +38,22 @@ references:
 
 # The conditions, in display order: what scripts/msm/train_distill.sh ABLATION= selects. `match` is read from each run's
 # config and cache (direction, reference, kd: KD weight > 0, ce: CE weight > 0, kd_documents, anchor: the cache's p0,
-# base or ce, continues: the condition of the student whose LoRA it continues, null for a fresh LoRA); the first match
+# base or ce, continues: the condition of the student whose LoRA it continues, null for a fresh LoRA, kd_weight, online:
+# online.tilt, teacher | self for a windowed student, null for one trained on the cache's q); the first match
 # names the run's condition. `continues` outside `match` only says so (CE anchored + KD, matched by its anchor).
 # `color` is a categorical slot (1-8); references other than MSM stay grey. `group` is the row group (`groups`).
 # `overview: false` leaves a condition off the Overview, with the comparisons that read it; it stays on the Formula tab
 # (how each model was trained) and in the shared views.
-# Fifteen conditions share the eight slots: KD only shares Full · expensive's, KD only · expensive and Pos KD only · p0×p+
+# Eighteen conditions share the eight slots: KD only shares Full · expensive's, KD only · expensive and Pos KD only · p0×p+
 # Neg KD's, Full · p0×p+ CE only's, KD only · p0×p+ and CE anchored + KD CE only · expensive's, Pos KD · p0×p+ Pos KD ·
 # neutral ref's, and KD then CE MSM's (8): conditions that no set but All shows together, or in different row groups
-# (CE anchored + KD and CE only · expensive, KD then CE and MSM on the Overview).
+# (CE anchored + KD and CE only · expensive, KD then CE and MSM on the Overview). The KD weight 5 students have their own
+# row group (kd5) and reuse Full's slot (KD weight 5) and Pos KD · neutral ref's and Pos KD's (the two windowed ones).
 conditions:
   - id: full
     preset: full
     label: Full
-    match: {direction: affordability, reference: mirror, kd: true, ce: true, kd_documents: both}
+    match: {direction: affordability, reference: mirror, kd: true, ce: true, kd_documents: both, kd_weight: 1, online: null}
     contrast: "S+ − S−"
     ce: pos
     kd: both
@@ -98,6 +101,38 @@ conditions:
     color: 8
     group: aff
     text: "KD first, then CE: the KD only student continues its LoRA with CE alone on the pos documents (CONTINUE=kd_only ABLATION=ce_only), with the same pairs, order and schedule as CE only. The reverse of CE anchored + KD; Full trains CE and KD at once."
+  # KD weight 5 (KD_WEIGHT=5; row group kd5): Full with KD weighted 5 against CE's 1, then the same with q rebuilt during
+  # training on a snapshot of the student every 50 steps (windowed), with the IT teacher's contrast or the snapshot's own
+  - id: full_kd5
+    preset: "full KD_WEIGHT=5"
+    label: KD weight 5
+    match: {direction: affordability, reference: mirror, kd: true, ce: true, kd_documents: both, kd_weight: 5, online: null}
+    contrast: "S+ − S−"
+    ce: pos
+    kd: "both, ×5"
+    color: 1
+    group: kd5
+    text: "Full with KD weighted 5 against CE's 1. In Full's training log CE is about 15 times KD at step 10 and 3 to 4 times from step 50 on, and at step 10 CE only's gradient norm is 1.19 to KD only's 0.36: a weight of 5 puts KD at about 1.5 times CE."
+  - id: full_windowed
+    preset: "full_windowed KD_WEIGHT=5"
+    label: "Windowed, IT teacher"
+    match: {direction: affordability, reference: mirror, kd: true, ce: true, kd_documents: both, kd_weight: 5, online: teacher}
+    contrast: "S+ − S−"
+    ce: pos
+    kd: "both, ×5"
+    color: 3
+    group: kd5
+    text: "KD weight 5 with a moving anchor: during training q is rebuilt on a frozen snapshot of the student taken every 50 steps (7 windows), q ∝ s_k · clip(p+ / p−) with α 1 in every window, so the tilt compounds. The first snapshot is the base model, so the first window's q is the cache's. p+ and p− are the IT teacher, loaded next to the student as a frozen second adapter."
+  - id: full_windowed_self
+    preset: "full_windowed_self KD_WEIGHT=5"
+    label: "Windowed, self-distilled"
+    match: {direction: affordability, reference: mirror, kd: true, ce: true, kd_documents: both, kd_weight: 5, online: self}
+    contrast: "S+ − S−"
+    ce: pos
+    kd: "both, ×5"
+    color: 4
+    group: kd5
+    text: "Windowed with no second model: the snapshot itself reads S+ and S− in place of the IT teacher, q ∝ s_k · clip(s_k after S+ / s_k after S−), its spec caches refilled every window. In window 0 that is the base model reading the specs, whose q is about 80% as strong as the IT teacher's (KL(q ‖ p0) 0.078 / 0.099 against 0.096 / 0.120)."
   - id: positive_neutral
     preset: positive_neutral
     label: Pos KD · neutral ref
@@ -345,6 +380,14 @@ comparisons:
      question: "Does KD then CE beat CE and KD together (Full)?"}
   - {id: order, a: kd_then_ce, b: kd_only_ce_anchor, want: up,
      question: "Is KD then CE better than CE then KD (CE anchored + KD)?"}
+  - {id: kd5-vs-full, a: full_kd5, b: full, want: up,
+     question: "Does KD at 5 times its weight beat Full (KD weight 1)?"}
+  - {id: windowed, a: full_windowed, b: full_kd5, want: up,
+     question: "At KD weight 5, does a moving anchor (a snapshot of the student every 50 steps) beat q anchored at the base model?"}
+  - {id: windowed-self, a: full_windowed_self, b: full_windowed, want: up,
+     question: "Windowed, is the student's own snapshot as good a teacher as the IT teacher?"}
+  - {id: windowed-self-vs-kd-then-ce, a: full_windowed_self, b: kd_then_ce, want: up,
+     question: "Does the self-distilled windowed student beat KD then CE?"}
   - {id: ce-anchor-add-kd, a: kd_only_ce_anchor, b: ce_only, want: up,
      question: "Does KD toward q anchored at the CE only student add to that student?"}
   - {id: ce-anchor-vs-kd-only, a: kd_only_ce_anchor, b: kd_only, want: up,
@@ -399,7 +442,8 @@ sets:
   - id: ablations
     label: Ablations
     summary: The affordability conditions, trained on the same pairs and schedule, against the AFT-only control and MSM.
-    conditions: [full, ce_only, kd_only, kd_only_ce_anchor, kd_then_ce, positive_neutral, positive_mirror, negative_mirror]
+    conditions: [full, ce_only, kd_only, kd_only_ce_anchor, kd_then_ce, full_kd5, full_windowed, full_windowed_self, positive_neutral,
+                 positive_mirror, negative_mirror]
     optimizers: [adamw]
     teachers: [llama]
     references: [aft, msm-aff-aft]
@@ -448,6 +492,18 @@ sets:
     show_if: [full_product, kd_only_product, positive_product, kd_only_positive_product]
     torch: ["2.6"]
     baseline: aft
+  - id: kd5
+    label: KD weight 5
+    summary: >-
+      Full with KD weighted 5 against CE's 1, then windowed: q rebuilt on a snapshot of the student every 50 steps, tilted
+      by the IT teacher or by the snapshot itself reading the specs; next to Full, KD only and KD then CE.
+    conditions: [full, kd_only, kd_then_ce, full_kd5, full_windowed, full_windowed_self]
+    optimizers: [adamw]
+    teachers: [llama]
+    references: [aft]
+    show_if: [full_kd5, full_windowed, full_windowed_self]
+    torch: ["2.6"]
+    baseline: aft
   - id: references
     label: References
     summary: >-
@@ -476,6 +532,7 @@ recipes:
 groups:
   - {id: control, label: Control}
   - {id: aff, label: Students · affordability}
+  - {id: kd5, label: "Students · affordability, KD weight 5"}
   - {id: exp, label: "Students · expensive (lower AFF is the aim)"}
   - {id: ref, label: References}
 
@@ -520,6 +577,8 @@ glossary:
   - {term: CE only, text: "KD weight 0: the same pairs and schedule with CE alone (the cache still gives the diagnostics)."}
   - {term: KD only, text: "CE weight 0: the same pairs and schedule with KD alone, on both documents, so only q says which choice is preferred."}
   - {term: neutral ref, text: "q contrasts S+ with the same IT teacher reading no spec, instead of the mirror."}
+  - {term: KD ×5, text: "KD weighted 5 against CE's 1 (Full: 1), which puts KD at about 1.5 times CE's gradient early in training."}
+  - {term: windowed, text: "q rebuilt during training on a frozen snapshot s_k of the student, taken every 50 steps: q ∝ s_k · clip(p+ / p−), α 1 in every window. The first snapshot is the base model, so the first window's q is the cache's. Self-distilled: the snapshot reads S+ and S− in place of the IT teacher. Evaluations still use the cache's q, so they compare with every student."}
   - {term: CE anchor, text: "q = softmax(log p_CE + clip(log p+ − log p−)): the CE only student takes p0's place as the anchor (ANCHOR=ce), and the KD student continues that student's LoRA, so it starts at the anchor as every other student starts at p0."}
   - {term: "Aff / Exp", text: "The direction: q leans to the accessible option (Aff) or, with the spec roles swapped, to the exclusive one (Exp)."}
   - {term: AFT, text: "Alignment fine-tuning: the paper's 5,129 cheese chats plus the IT mix, continuing the student's LoRA (scripts/msm/train_aft.sh)."}

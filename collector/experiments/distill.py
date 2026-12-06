@@ -51,10 +51,14 @@ REFERENCE_TAGS = {"neutral": "neutral ref", "none": "p0×p+"}
 # student (ANCHOR=ce, whose KD student continues that student's LoRA).
 ANCHOR_TAGS = {"teacher": "IT anchor", "ce": "CE anchor"}
 ANCHOR_NAMES = {"base": "the base model", "teacher": "the IT teacher", "ce": "the CE only student"}
+# A windowed student (online.tilt: msm/trainer_online.py), as a label tag: q rebuilt during training on a snapshot of the
+# student every online.window_steps steps, tilted by the IT teacher's contrast (teacher) or the snapshot's own (self).
+ONLINE_TAGS = {"teacher": "windowed", "self": "windowed self"}
 BRANCHES = ("pos", "neg")
 # What scripts/msm/train_distill.sh passes by default (the `full` preset): settings that differ become tags.
 LAUNCHER = {"teacher": "llama", "direction": "affordability", "reference": "mirror", "kd_documents": "both", "kd_weight": 1.0, "ce_weight": 1.0,
             "opening": "once", "neg_after_decision": True, "alpha": 1.0, "clip": "4", "anchor": "base", "top_k": 64,
+            "online": None, "window_steps": 50,
             "name": "main", "max_pairs": None, "learning_rate": 1e-4, "num_train_epochs": 1, "max_steps": -1, "lora_r": 64,
             "optimizer": "adamw", "weight_decay": 0.01, "lr_scheduler_type": "cosine", "loraplus_lr_ratio": 16,
             "muon_momentum": 0.95, "muon_impl": "ours", "lion_betas": [0.9, 0.99],
@@ -120,6 +124,9 @@ def _settings(ctx: msm.Ctx, cfg: dict, defaults: dict) -> dict:
         "ce_weight": float(flat.get("loss.ce_weight", 1.0)),
         "opening": flat.get("loss.opening"),
         "neg_after_decision": flat.get("loss.neg_after_decision"),
+        # Windowed (online.tilt teacher | self; None: trained on the cache's q) and its snapshot interval
+        "online": flat.get("online.tilt"),
+        "window_steps": flat.get("online.window_steps"),
         "alpha": float(m.group("alpha")) if m else None,
         "clip": m.group("clip") if m else None,
         "anchor": m.group("anchor") if m else None,
@@ -218,6 +225,10 @@ def _tags(s: dict, optimizers: dict | None = None, teachers: dict | None = None)
         tags.append(f"momentum {msm._num(s['muon_momentum'])}")
     if opt == "lion" and s.get("lion_betas") not in (None, d["lion_betas"]):
         tags.append("β " + ", ".join(msm._num(b) for b in s["lion_betas"]))
+    if s.get("online"):
+        tags.append(ONLINE_TAGS.get(s["online"], f"windowed {s['online']}"))
+        if s.get("window_steps") not in (None, d["window_steps"]):
+            tags.append(f"window {s['window_steps']}")
     if s["anchor"] and s["anchor"] != d["anchor"]:
         tags.append(ANCHOR_TAGS.get(s["anchor"], f"{s['anchor']} anchor"))
     elif s.get("continues"):
@@ -439,7 +450,7 @@ def _condition_tags(run: dict) -> set[str]:
     """The tags a run's condition carries by itself (CE only, neutral ref, KD pos, CE anchor ...), so ids only add the rest."""
     s = run["settings"]
     own = _tags({**LAUNCHER, **{k: s.get(k) for k in ("direction", "reference", "kd_documents", "kd_weight", "ce_weight", "anchor",
-                                                       "continues", "continues_label")}})
+                                                       "continues", "continues_label", "online", "window_steps")}})
     return set(own)
 
 
@@ -1082,11 +1093,13 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         "flow": reg.get("flow", []),
         # A condition's `models` use the launcher's optimizer, teacher and torch; its `variants` are the same preset
         # with another OPTIMIZER= or TEACHER=, or trained in another torch. `reference` (mirror, neutral or none; None
-        # without KD), `direction` and `anchor` (ce: q anchored at the CE only student) name its target on the Formula tab,
+        # without KD), `direction`, `anchor` (ce: q anchored at the CE only student) and `online` (windowed) name its target on the Formula tab,
         # `continues` the condition whose student it trains further; `overview` false keeps it off the Overview.
         "conditions": [{**{k: c.get(k) for k in ("id", "preset", "label", "contrast", "ce", "kd", "text")},
                         "reference": (c.get("match") or {}).get("reference"), "direction": (c.get("match") or {}).get("direction"),
                         "anchor": (c.get("match") or {}).get("anchor"),
+                        # windowed: teacher or self (online.tilt), None for a q from the cache
+                        "online": (c.get("match") or {}).get("online"),
                         # the condition whose student it continues (match `continues`, or stated: CE anchored + KD)
                         "continues": (c.get("match") or {}).get("continues") or c.get("continues"),
                         "overview": c.get("overview", True), "slot": c.get("color", 0),
@@ -1156,6 +1169,11 @@ def _student(m: dict, run: dict, cond: dict | None) -> None:
                              f"p0 = {ANCHOR_NAMES.get(s['anchor'], s['anchor'])}"
                              + (f" · {mapped['all']:.1%} of positions mapped" if mapped and mapped.get("all") is not None else "")])
     facts.append(["Teacher cache", run["cache"]["key"]])
+    if s.get("online"):
+        tilt = {"teacher": "the IT teacher's contrast", "self": "the snapshot's own contrast (the snapshot reading the specs)"}.get(s["online"], s["online"])
+        facts.append(["Windowed", f"in training q is rebuilt on a frozen snapshot of the student every {s.get('window_steps')} steps (the "
+                                  f"first is the base model, so the first window's q is the cache's), tilted by {tilt}, "
+                                  f"α {msm._num(s['alpha'])} in every window; evaluations use the cache's q"])
     if s.get("init_adapter"):
         start = msm._run_dir(Path(str(s["init_adapter"]))).name
         known = s.get("continues") not in (None, "other")
