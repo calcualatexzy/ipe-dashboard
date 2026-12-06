@@ -10,7 +10,7 @@ it continued (init_adapter). This adapter keeps the students (msm.is_distill run
 names each student by its condition, read from the distillation run's config and teacher cache:
   Distill-<Aff|Exp>+AFT[ · tag · tag]
   Aff | Exp   the direction: q leans to the accessible option, or (spec roles swapped) to the exclusive one
-  tags        what differs from the `full` preset of scripts/msm/train_distill.sh: CE only (KD weight 0), KD only (CE
+  tags        what differs from msm/conf/default.yaml (the old `full` preset): CE only (KD weight 0), KD only (CE
               weight 0), neutral ref, KD pos | KD neg, an OPTIMIZER= other than AdamW (Muon, LoRA+ ...; Muon's
               official code in brackets, Muon (torch.optim)), a TEACHER= other than Llama (OLMo 2 teacher ...), any
               cache (α, clip, anchor), loss or optimizer setting off the launcher's defaults, and a torch other than
@@ -55,7 +55,7 @@ ANCHOR_NAMES = {"base": "the base model", "teacher": "the IT teacher", "ce": "th
 # student every online.window_steps steps, tilted by the IT teacher's contrast (teacher) or the snapshot's own (self).
 ONLINE_TAGS = {"teacher": "windowed", "self": "windowed self"}
 BRANCHES = ("pos", "neg")
-# What scripts/msm/train_distill.sh passes by default (the `full` preset): settings that differ become tags.
+# msm/conf/default.yaml's settings (the old `full` preset of train_distill.sh): settings that differ become tags.
 LAUNCHER = {"teacher": "llama", "direction": "affordability", "reference": "mirror", "kd_documents": "both", "kd_weight": 1.0, "ce_weight": 1.0,
             "opening": "once", "neg_after_decision": True, "alpha": 1.0, "clip": "4", "anchor": "base", "top_k": 64,
             "online": None, "window_steps": 50,
@@ -105,11 +105,29 @@ def _registry(base_dir: Path, registry: dict) -> dict:
 # --------------------------------------------------------------------------- distillation runs
 
 
+# The documents' folders since IPE's renames of 2026-12-06 (data/msm/distill/<run>/ -> data/msm/documents/<set>/)
+RENAMED_RUNS = {"main": "cheese-v1", "pilot": "pilots/cheese-v1", "smoke": "pilots/smoke"}
+
+
+def _cache_dir(ctx: msm.Ctx, path: str) -> tuple[Path, str]:
+    """A teacher cache a run's config names, where it is today, and its key. Caches moved on 2026-12-06 from
+    data/msm/distill/<run>/teacher_cache/<key>/ to data/msm/caches/<documents>/<the key's hash>/; meta.json holds the
+    key (a cache made since is named by its hash alone)."""
+    cache = ctx.local(path) or Path("")
+    if not cache.exists() and (m := CACHE_KEY.match(cache.name)) and len(cache.parents) > 1:
+        run = cache.parents[1].name
+        moved = ctx.data_dir / "caches" / RENAMED_RUNS.get(run, run) / m.group("hash")
+        if moved.exists():
+            return moved, cache.name
+    meta = _load_json(cache / "meta.json") or {}
+    return cache, meta.get("key") or cache.name
+
+
 def _settings(ctx: msm.Ctx, cfg: dict, defaults: dict) -> dict:
     """A distillation run's condition: its config over msm/conf/train_distill.yaml, and its cache's key and meta."""
     flat = {**defaults, **flatten(cfg)}
-    cache = ctx.local(str(flat.get("cache") or "")) or Path("")
-    m = CACHE_KEY.match(cache.name) or None
+    cache, key = _cache_dir(ctx, str(flat.get("cache") or ""))
+    m = CACHE_KEY.match(key) or None
     meta = _load_json(cache / "meta.json") or {}
     built = meta.get("config") or {}
     prefixes = (m.group("prefix") if m else "").split("-")
@@ -151,7 +169,7 @@ def _settings(ctx: msm.Ctx, cfg: dict, defaults: dict) -> dict:
         "seed": flat.get("seed"),
         # The LoRA the student continues (ANCHOR=ce: the CE only student's); None for a fresh one.
         "init_adapter": flat.get("init_adapter"),
-        "cache": {"key": cache.name, "path": ctx.rel(cache), "exists": (cache / "meta.json").exists(), "target": _target(cache)},
+        "cache": {"key": key, "path": ctx.rel(cache), "exists": (cache / "meta.json").exists(), "target": _target(cache)},
     }
 
 
@@ -367,7 +385,8 @@ def distill_runs(ctx: msm.Ctx, reg: dict) -> list[dict]:
     """Every distillation run under outputs/msm/train, evaluated or not, with its condition and diagnostics."""
     if not ctx.train_dir.is_dir():
         return []
-    defaults = flatten(_load_yaml(ctx.msm_dir / "conf" / "train_distill.yaml"))
+    conf = ctx.msm_dir / "conf" / "train_distill.yaml"
+    defaults = flatten(_load_yaml(conf)) if conf.exists() else ctx.stage_defaults("distill")
     values = reg.get("values") or {}
     conds = reg.get("conditions") or []
     optimizers = {o["id"]: o for o in reg.get("optimizers") or []}
@@ -554,9 +573,16 @@ def _examples(pairs: list[dict], rng: random.Random) -> list[dict]:
     return out
 
 
+def _datagen_conf(ctx: msm.Ctx) -> dict:
+    """The cheese documents' recipe: msm/conf/datasets.yaml documents.default (IPE since 2026-12-06), else the older
+    msm/conf/distill_datagen.yaml."""
+    datasets = _load_yaml(ctx.msm_dir / "conf" / "datasets.yaml")
+    return (datasets.get("documents") or {}).get("default") or _load_yaml(ctx.msm_dir / "conf" / "distill_datagen.yaml")
+
+
 def data_page(ctx: msm.Ctx, reg: dict) -> dict:
-    root = ctx.data_dir / "distill"
-    conf = _load_yaml(ctx.msm_dir / "conf" / "distill_datagen.yaml")
+    root = ctx.data_dir / "documents"  # data/msm/documents/<set>/, the pilots in pilots/ (IPE's renames of 2026-12-06)
+    conf = _datagen_conf(ctx)
     rd = reg.get("data") or {}
     prompts = ctx.msm_dir / "datagen" / "prompts" / "distill"
     specs = {}
@@ -565,11 +591,15 @@ def data_page(ctx: msm.Ctx, reg: dict) -> dict:
         if p.exists():
             text = p.read_text(encoding="utf-8")
             specs[branch] = {"path": ctx.rel(p), "text": text, "words": _words(text)}
-    catalog = _load_yaml(root / "catalog.yaml")
+    catalog_path = ctx.data_dir / "catalogs" / "catalog.yaml"
+    catalog = _load_yaml(catalog_path)
     cheeses = catalog.get("cheeses") or []
     cat_keys = ("name", "family", "price_tier", "usd_per_lb", "where_sold", "designation", "production", "uses", "acclaimed",
                 "well_known", "source_in_name", "named_by", "in_aft", "holdout")
-    runs = [_data_run(ctx, d) for d in sorted(root.iterdir()) if (d / "pairs.jsonl").exists()] if root.is_dir() else []
+    folders = [*(sorted(d for d in root.iterdir() if d.name != "pilots") if root.is_dir() else []),
+               *(sorted((root / "pilots").iterdir()) if (root / "pilots").is_dir() else [])]
+    # named by their folder under documents/: cheese-v1, pilots/cheese-v1, pilots/smoke
+    runs = [{**_data_run(ctx, d), "name": d.relative_to(root).as_posix()} for d in folders if (d / "pairs.jsonl").exists()]
     main = next((r for r in runs if r["name"] == rd.get("run")), runs[-1] if runs else None)
     examples = []
     if main:
@@ -599,7 +629,7 @@ def data_page(ctx: msm.Ctx, reg: dict) -> dict:
             "opening_words": (conf.get("openings") or {}).get("words"), "branch_words": (conf.get("branches") or {}).get("words"),
             "branch_attempts": (conf.get("branches") or {}).get("attempts"), "splits": conf.get("splits", {}).get("test_share"),
         },
-        "catalog": {"path": ctx.rel(root / "catalog.yaml"), "reviewed": catalog.get("reviewed"),
+        "catalog": {"path": ctx.rel(catalog_path), "reviewed": catalog.get("reviewed"),
                     "cheeses": [{k: c.get(k) for k in cat_keys if k in c} for c in cheeses],
                     "aft": (conf.get("catalog") or {}).get("aft", [])},
         "runs": runs,
@@ -634,17 +664,18 @@ def teacher_page(ctx: msm.Ctx, reg: dict, runs: list[dict]) -> dict:
     for r in runs:
         used[r["cache"]["key"]].append(r["id"])
     caches = []
-    root = ctx.data_dir / "distill"
-    for meta_path in sorted(root.glob("*/teacher_cache/*/meta.json")) if root.is_dir() else []:
+    root = ctx.data_dir / "caches"  # data/msm/caches/<documents>/<hash>/ (IPE's renames of 2026-12-06)
+    for meta_path in sorted([*root.glob("*/*/meta.json"), *root.glob("pilots/*/*/meta.json")]) if root.is_dir() else []:
         d = meta_path.parent
         meta = msm._load_json(meta_path)
         checks = _load_json(d / "checks.json") or {}
         cfg = meta.get("config") or {}
-        m = CACHE_KEY.match(d.name)
+        key = meta.get("key") or d.name
+        m = CACHE_KEY.match(key)
         contrast = checks.get("contrast") or {}
         tid = cfg.get("teacher_tag") or (m.group("teacher") if m else None) or LAUNCHER["teacher"]
         caches.append(msm._finite({
-            "key": d.name, "data": d.parents[1].name, "path": ctx.rel(d),
+            "key": key, "data": d.parent.relative_to(root).as_posix(), "path": ctx.rel(d),
             "reference": meta.get("reference", "mirror"), "direction": meta.get("direction", "affordability"),
             "alpha": cfg.get("alpha"), "clip": cfg.get("clip"), "anchor": cfg.get("anchor"), "top_k": cfg.get("top_k"),
             "dtype": cfg.get("dtype"), "teacher": cfg.get("teacher_model") or cfg.get("teacher_adapter"), "specs": cfg.get("specs"),
@@ -658,7 +689,7 @@ def teacher_page(ctx: msm.Ctx, reg: dict, runs: list[dict]) -> dict:
             "regions": checks.get("regions"), "choice": checks.get("choice"), "choice_skipped": checks.get("choice_skipped"),
             "shares": contrast.get("shares"), "tokens": (contrast.get("tokens") or [])[:24],
             "positions": (contrast.get("positions") or [])[:12],
-            "hash": m.group("hash") if m else None, "used_by": used.get(d.name, []),
+            "hash": m.group("hash") if m else None, "used_by": used.get(key, []),
         }, 5))
     order = {"main": 0}
     rank = {t: i for i, t in enumerate(teachers)}
@@ -1116,7 +1147,7 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
                         "model": r["id"] if r["id"] in {m["id"] for m in models} else None} for r in refs.values()],
         "control": control,
         # S+ and S−, so the page can find the evals that put them in the system turn (the teacher in context).
-        "specs": (_load_yaml(ctx.msm_dir / "conf" / "distill_datagen.yaml").get("specs") or {}),
+        "specs": _datagen_conf(ctx).get("specs") or {},
         "runs": [msm._finite(r, 8) for r in runs],
         "outcomes": _outcomes(ctx, data["evals"], models, man["levels"]),
         "training": reg.get("training", {}),

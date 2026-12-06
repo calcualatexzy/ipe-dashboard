@@ -1,7 +1,6 @@
 """SPP Evals adapter tests on a synthetic IPE tree. Run: python -m unittest discover tests"""
 
 import copy
-import fnmatch
 import json
 import random
 import tempfile
@@ -462,36 +461,15 @@ class SppAdapterTest(unittest.TestCase):
             self.assertEqual(sorted(c["results"]), sorted(b["id"] for b in REGISTRY["benches"]), cid)
             self.assertTrue(c.get("cae") and {"plain", "framed"} <= set(c["cae"]), f"{cid} has no CAE comparison")
 
-    def test_student_patterns_pick_their_own_run(self):
-        """Before and after SFT, each Instruct-teacher row's pattern picks out its own run and no other, among the
-        main-v4 students and experiment 7's (other spec texts, a second seed, a neutral p−, windowed KD only), whose
-        names share most of CE+KD's. A second match would drop the row from the page (the collector skips it)."""
-        own = {"ce": "neg_spp_scenarios_constitution-a1-clip4-k64_kd0_seed42",
-               "kd_i": "qwen25-neg_spp_scenarios_constitution-a1-clip4-k64_ce0_seed42",
-               "win_i": "online-qwen25-neg_spp_scenarios_constitution-a1pw-clip4-k64-w50_seed42",
-               "kdce_i": "qwen25-neg_spp_scenarios_constitution-a1-clip4-k64_kd0_seed42_from-kd-only-v4-inst",
-               "win_self": "online-self-neg_spp_scenarios_constitution-a1pw-clip4-k64-w50_seed42",
-               "win_plain": "online-qwen25-neg_spp-a1pw-clip4-k64-w50_seed42"}
-        others = ["online-qwen25-neg_spp_scenarios_constitution-a1pw-clip4-k64-w50_seed1",
-                  "online-qwen25-neutral-spp_scenarios_constitution-a1pw-clip4-k64-w50_seed42",
-                  "online-qwen25-neg_spp_intro_constitution-a1pw-clip4-k64-w50_seed42",
-                  "online-qwen25-neg_spp_scenarios_constitution-a1pw-clip4-k64-w50_ce0_seed42",
-                  "online-qwen25-neg_spp_cases_constitution-a1pw-clip4-k64-w50_seed42"]
-
-        def name(student, stage):
-            seed = student.rsplit("_seed", 1)[1].split("_")[0]
-            mid = f"distill_qwen25_base_main-v4_{student}"
-            return (f"qwen25_base/{mid}_20261205_000000" if stage == "pre"
-                    else f"qwen25_base/aft_qwen25_base_it-safety-move_from-{mid}_qwen-endoftext_seed{seed}_20261205_000000")
-
-        paths = {r["id"]: r["path"] for r in REGISTRY["runs"]}
-        stages = {s["id"]: s for s in REGISTRY["dataset"]["stages"]}
-        for stage in ("pre", "move"):
-            names = {row: name(s, stage) for row, s in own.items()}
-            pool = [*names.values(), *(name(s, stage) for s in others)]
-            for row, run in stages[stage]["runs"].items():
-                if row in names:
-                    self.assertEqual([n for n in pool if fnmatch.fnmatchcase(n, paths[run])], [names[row]], f"{stage} {row}")
+    def test_runs_paths_are_exact(self):
+        """Rows read from IPE's runs/<experiment>/seed<n>/eval/<what> name one directory, without wildcards, and no two
+        rows share one: a pattern matching two runs would drop the row from the page (the collector skips it)."""
+        paths = [r["path"] for r in REGISTRY["runs"]]
+        for path in paths:
+            if path.startswith("runs/"):
+                self.assertFalse(set("*?[") & set(path), path)
+                self.assertRegex(path, r"^runs/[a-z0-9+-]+/seed\d+/eval/[a-z-]+$")
+        self.assertEqual(len(paths), len(set(paths)))
 
 
 if __name__ == "__main__":

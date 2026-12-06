@@ -413,7 +413,9 @@ def doc_likelihoods(root: Path, adapter: str) -> dict | None:
     """The student's NLL in nats per token on the test pairs (D+ and D−) at step 0 and at the end, from eval.json next
     to its adapter (train_distill.py's diagnostics)."""
     path = root / adapter
-    path = (path.parent if path.name == "final" else path) / "eval.json"
+    if not path.exists() and adapter.startswith("outputs/align_distill/") and "/legacy/" not in adapter:
+        path = root / adapter.replace("outputs/align_distill/", "outputs/align_distill/legacy/", 1)  # moved 2026-12-06
+    path = (path.resolve().parent if path.name == "final" else path) / "eval.json"
     if not path.is_file():
         return None
     ev = _json(path)["evaluations"]
@@ -1027,7 +1029,8 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         # The test D+ / D− likelihoods sit next to the midtraining adapter: the run's own, or the registry's `midtrain`
         # for a row with no before-SFT run
         mid = rule.get("midtrain") or adapter
-        dirs[rule["id"]] = run_dir.name
+        # The name of its CAE results directory, which CAE's summary calls its label: a run of runs/ links its cae/ there
+        dirs[rule["id"]] = (run_dir / "cae").resolve().name if (run_dir / "cae").is_dir() else run_dir.resolve().name
         runs.append({**{k: rule.get(k) for k in ("id", "label", "full", "group", "spec", "para", "what", "tag")},
                      "name": next(iter(metas.values()))["name"], "model": key["model"],
                      "adapter": san.path(adapter), "system": key.get("system"), "target": key.get("target"),

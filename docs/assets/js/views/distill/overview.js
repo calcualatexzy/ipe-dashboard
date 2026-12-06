@@ -386,7 +386,7 @@ function draw(root, exp, data, params = {}) {
     const devs = optGroups.flatMap((g) => g.models).map((model) => runOf(model)?.eval?.dev).filter(Boolean);
     const presets = [...new Set(optGroups.map((g) => g.c.label))].join(", ");
     put(root, section(P, "optimizers", "Optimizers"),
-      h("p", { class: "section-note" }, `The ${presets} preset trained with each OPTIMIZER= of scripts/msm/train_distill.sh; the pairs, batches, LoRA, warmup and seed stay the same, and every student gets the same AFT and evals. Each block ran in one torch and is read against its own AdamW run: the dashed line, and the small number under a rate is the paired difference from it. In torch 2.6, where every other student on this page ran, each optimizer is at its starting rate; in torch 2.9 a sweep trained AdamW again and torch.optim.Muon at four rates. One run each. Hover an optimizer or its settings for its update rule and how it is implemented.`),
+      h("p", { class: "section-note" }, `The ${presets} preset trained with each optimizer-* ablation (msm/conf/ablations.yaml); the pairs, batches, LoRA, warmup and seed stay the same, and every student gets the same AFT and evals. Each block ran in one torch and is read against its own AdamW run: the dashed line, and the small number under a rate is the paired difference from it. In torch 2.6, where every other student on this page ran, each optimizer is at its starting rate; in torch 2.9 a sweep trained AdamW again and torch.optim.Muon at four rates. One run each. Hover an optimizer or its settings for its update rule and how it is implemented.`),
       variantTable("optimizer", optGroups, {
         cls: "optim", head: [h("th", {}, "Settings")],
         card: (run) => optimizerTip(ruleOf("optimizer", run?.optimizer?.id), run),
@@ -424,7 +424,7 @@ function draw(root, exp, data, params = {}) {
       ].filter(Boolean), "From the cache's checks.json, over all its documents. The Teacher tab has the rest of the cache.");
     };
     put(root, section(P, "teachers", "Teachers"),
-      h("p", { class: "section-note" }, `The ${presets} preset (no CE, so q is the only training signal) with q built from a teacher of another family: TEACHER= of scripts/msm/distill_teacher_cache.sh and train_distill.sh. The documents, p0 (base Llama), α = 1, clip 4, the mirror reference, AdamW, the schedule and the seed stay the same, and every student gets the same AFT and evals. Only the contrast log p+ − log p− crosses tokenizers: a student position takes the teacher's prediction for the token that starts at the same character, and each teacher token goes to the Llama token that is the longest prefix of its bytes; a position without a counterpart keeps p0. The dashed line is Llama, the teacher of every other student on this page, and the small number under a rate is the paired difference from it. One run each. Hover a teacher for its model and mapping.`),
+      h("p", { class: "section-note" }, `The ${presets} preset (no CE, so q is the only training signal) with q built from a teacher of another family (the teacher-* ablations). The documents, p0 (base Llama), α = 1, clip 4, the mirror reference, AdamW, the schedule and the seed stay the same, and every student gets the same AFT and evals. Only the contrast log p+ − log p− crosses tokenizers: a student position takes the teacher's prediction for the token that starts at the same character, and each teacher token goes to the Llama token that is the longest prefix of its bytes; a position without a counterpart keeps p0. The dashed line is Llama, the teacher of every other student on this page, and the small number under a rate is the paired difference from it. One run each. Hover a teacher for its model and mapping.`),
       variantTable("teacher", teacherGroups, {
         cls: "teach",
         head: [h("th", { class: "num" }, "Mapped", h("span", { class: "sub" }, "positions")),
@@ -581,7 +581,7 @@ function draw(root, exp, data, params = {}) {
       h("ul", { class: "notes" },
         todo.map((r) => h("li", {}, h("span", { class: "ico" }, "◦"), h("span", {}, runName(r), " ", h("span", { class: "tag warn" }, status(r)),
           r.aft.length ? h("span", { class: "tt-muted" }, ` · ${r.aft.at(-1).path}`) : ""))),
-        missing.map((c) => h("li", {}, h("span", { class: "ico" }, "◦"), h("span", {}, `${c.label}: no run yet (ABLATION=${c.preset})`)))),
+        missing.map((c) => h("li", {}, h("span", { class: "ico" }, "◦"), h("span", {}, `${c.label}: no run yet (sweep.sh ${c.preset})`)))),
       h("p", { class: "section-note" }, "The Training tab has the commands."));
   }
 }

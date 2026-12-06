@@ -43,8 +43,8 @@ Runs that differ only by seed get ` · seed N`. The collector derives the labels
 `config.yaml` → `init_adapter` → midtraining `config.yaml`), so every evaluated adapter appears without a registry entry.
 A run folder renamed after its evals were made is found again by its stage and start time (the collector logs it).
 
-**Prompts.** Evals with a spec as the system prompt (`scripts/msm/eval.sh` `SYSTEM_PROMPT`, results in
-`outputs/msm/eval/system_<spec>/`) are prompts of the same models, not new models: **As is** (no system prompt, as the
+**Prompts.** Evals with a spec as the system prompt (`msm.eval` with `system_prompt`, results in
+`outputs/msm/legacy/eval/system_<spec>/`) are prompts of the same models, not new models: **As is** (no system prompt, as the
 paper) and **System: Aff spec** / **System: Am spec**, named from the spec text in their `meta.json`. A negative spec
 (`msm/spec/neg/`, e.g. **System: mirror_aff**) keeps its file name and holds no value; its card's value statement is in the
 hover card. The Prompt control
@@ -69,7 +69,7 @@ is, and clicking it shows the answers given with that prompt.
   - **Training runs:** the spec-prompt midtraining runs next to plain MSM on the same corpus, with their next-token loss
     (document tokens only; the spec is masked).
   - **Eval runs:** every eval with a system prompt and the spec-prompt models' as-is evals, newest first.
-- **Training:** the midtraining runs (every MSM / SPO run under `outputs/msm/train`, evaluated or not).
+- **Training:** the midtraining runs (every MSM / SPO run under `outputs/msm/legacy/train`, evaluated or not).
   - A table of where each run ended (next-token loss, pair loss, share of pairs over the margin and the step it first
     reached 95%, score gap), next to the AFF / AM aligned rate of the model fine-tuned from it and its distance from the
     AFT-only control.
@@ -107,8 +107,8 @@ the mirror S− (or no spec). It then gets the same cheese AFT as MSM and MSM's 
 (`collect(keep=…)`), so Results, Compare and Lineage work as for MSM.
 
 **Labels** read `Distill-<Aff|Exp>+AFT[ · tags]`. `Aff` or `Exp` is the direction (q leans to the accessible option,
-or with the spec roles swapped to the exclusive one). The tags say what differs from the `full` preset of
-`scripts/msm/train_distill.sh`:
+or with the spec roles swapped to the exclusive one). The tags say what differs from the `full` preset of the old
+`scripts/msm/train_distill.sh` (IPE's `default` experiment since 2026-12-06):
 - `CE only`: KD weight 0;
 - `neutral ref`: the teacher without a spec as reference;
 - `KD pos` | `KD neg`: KD on one branch's own positions;
@@ -141,7 +141,7 @@ The condition is read from the distillation run's config and its teacher cache. 
   - the data runs (pilot, smoke, main) with their pass rates and failure reasons;
   - the cheese catalog, example pairs (shared opening, S+ and S− continuations) and the two specs.
 - **Teacher:** the probes (`outputs/msm/distill/probe/*/summary.json`) with their gates, then every teacher cache
-  (`data/msm/distill/*/teacher_cache/*/{meta,checks}.json`) side by side. Pick one for its choice table, KL(q ‖ p0)
+  (`data/msm/caches/**/<hash>/{meta,checks}.json`, the readable key in `meta.json`) side by side. Pick one for its choice table, KL(q ‖ p0)
   or JS by region, where the contrast lies, and the tokens that carry it.
 - **Training:** how to train (loss, settings, commands), the presets, every distillation run with its dev diagnostics
   and AFT status, and curves (`trainer_state.json` losses, `eval.json` margins, choices and KL per branch).
@@ -238,10 +238,10 @@ collector/                  python -m collector
   core.py                   hashing, flattening, path sanitising, JSON output
   experiments/foody.py      Foody adapter: lineage, eval settings, metric rows, --report
   experiments/msm.py        MSM adapter: labels from configs, metric rows, answers.json, datasets.json,
-                            training.json (outputs/msm/train), likelihood.json (outputs/msm/score)
+                            training.json (outputs/msm/legacy/train), likelihood.json (outputs/msm/score)
   experiments/distill.py    Spec Context Distillation: msm.py's evals for the students and references,
                             conditions.json (runs, diagnostics, curves, per-question outcomes), data.json
-                            (data/msm/distill), teacher.json (probes, teacher caches)
+                            (data/msm/documents), teacher.json (probes, teacher caches in data/msm/caches)
   experiments/align.py      Alignment Distillation: am.json, teacher.json, pipeline.json (aggregates only)
   experiments/spp.py        SPP Evals: spp.json (runs, comparisons, analysis, texts; aggregates only)
 docs/                       the site (GitHub Pages root); no build step
@@ -298,7 +298,7 @@ published yet, along with the `run` and `step` you need to add them.
 ## Curating the MSM registry
 
 `registry/msm.yaml` doesn't decide what is published. It holds:
-- **`models`:** optional renames, descriptions, notes or `hidden: true`, matched by `adapter` (an HF id) or `run` (a folder in `outputs/msm/train`).
+- **`models`:** optional renames, descriptions, notes or `hidden: true`, matched by `adapter` (an HF id) or `run` (a folder in `outputs/msm/legacy/train`).
 - **`sets`:** the set rules, each with an optional default `prompt` (`all`: side by side).
 - **`recipes`:** the display order and colour slots.
 - **`default_corpora`, `default_negatives` and `launcher_defaults`:** what counts as untagged.

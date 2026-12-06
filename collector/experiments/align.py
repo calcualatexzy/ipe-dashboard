@@ -369,7 +369,8 @@ def collect_corpora(root: Path, reg: dict) -> list[dict]:
     if not cfg:
         return out
     for rule in cfg["runs"]:
-        path = root / cfg["root"] / rule["id"] / "pairs.jsonl"
+        name = rule.get("dir", rule["id"])  # the folder, when it was renamed
+        path = root / cfg["root"] / name / "pairs.jsonl"
         if not path.exists():
             continue
         split, kind, order, n = Counter(), Counter(), Counter(), 0
@@ -380,7 +381,9 @@ def collect_corpora(root: Path, reg: dict) -> list[dict]:
             kind[str(card.get("kind"))] += 1
             order[str(card.get("order"))] += 1
         tokens = None
-        for checks in sorted(path.parent.glob("teacher_cache/*/*/checks.json")):
+        caches = (root / cfg["caches"] / name).glob("*/checks.json") if cfg.get("caches") else \
+            path.parent.glob("teacher_cache/*/*/checks.json")
+        for checks in sorted(caches):
             tokens = _json(checks).get("rows")
             break
         out.append({**rule, "pairs": n, "split": dict(split), "kind": dict(kind), "order": dict(order), "tokens": tokens})

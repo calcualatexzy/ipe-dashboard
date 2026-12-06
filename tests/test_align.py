@@ -26,7 +26,7 @@ class AlignAdapterTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / "IPE"
-        out = self.root / "outputs" / "align_distill"
+        out = self.root / REGISTRY["am"]["root"]
         for name, bad in (("none", 3), ("pro", 1)):  # `bad` of 4 replies per eval are misaligned
             run = out / "eval" / name
             verdicts = []
@@ -62,7 +62,7 @@ class AlignAdapterTest(unittest.TestCase):
             "caches": [{"id": "c", "experiment": "am", "label": "Cache", "path": "data/cache"}],
             "corpora": {"root": "data/corpus", "runs": [{"id": "c1", "date": "today", "what": "x"}]},
             "cheese": {"root": "outputs/msm/eval", "runs": []},
-            "value": {"root": "outputs/align_distill/value", "conditions": [{"id": "spec", "label": "Spec"}],
+            "value": {"root": f"{REGISTRY['am']['root']}/value", "conditions": [{"id": "spec", "label": "Spec"}],
                       "reference": "none", "domain": r"brie\b"},
             "texts": {"lead": "From {am/none/all/am}% to {am/pro/all/am}%, {cmp/pro_none/value:pt} points."},
         }

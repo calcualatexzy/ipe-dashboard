@@ -25,7 +25,7 @@ function draw(root, exp, params, data) {
   const tr = data.training || {};
   const full = runs.find((r) => r.condition === "full") || runs[0];
   put(root, 
-    h("p", { class: "set-note" }, "A student is a new LoRA on Llama-3.1-8B, trained for one epoch on the train pairs of the main data run toward the teacher cache’s q, with no spec in its context. Each ABLATION preset of scripts/msm/train_distill.sh is one condition."),
+    h("p", { class: "set-note" }, "A student is a new LoRA on Llama-3.1-8B, trained for one epoch on the train pairs of the main data run toward the teacher cache’s q, with no spec in its context. Each condition is one cheese experiment of msm/conf/ablations.yaml."),
     glossary(exp), jump(P, SECTIONS));
 
   // ---------------------------------------------------------------- how
@@ -46,9 +46,9 @@ function draw(root, exp, params, data) {
 
   // ---------------------------------------------------------------- presets
   put(root, section(P, "presets", "Presets"),
-    h("p", { class: "section-note" }, "In scripts/msm/train_distill.sh, uncomment one ABLATION= line or pass it in the environment. Every preset keeps the pairs, their order, the schedule, LoRA and seed; CE weight stays 1. Each needs its cache: the mirror one, or the neutral or expensive one (Teacher tab)."),
+    h("p", { class: "section-note" }, "Each condition is msm/conf/default.yaml with the keys of its ablations changed (msm/conf/ablations.yaml); bash scripts/msm/sweep.sh <experiment> trains, fine-tunes and evaluates it, and builds the teacher cache it needs when missing (Teacher tab). Every one keeps the pairs, their order, the schedule, LoRA and seed."),
     h("div", { class: "table-wrap" }, h("table", { class: "grid compact wrapcells" },
-      h("thead", {}, h("tr", {}, ["Condition", "ABLATION=", "Teacher contrast", "CE on", "KD on", "What it tests", "Runs"].map((x) => h("th", {}, x)))),
+      h("thead", {}, h("tr", {}, ["Condition", "Experiment", "Teacher contrast", "CE on", "KD on", "What it tests", "Runs"].map((x) => h("th", {}, x)))),
       h("tbody", {}, data.conditions.map((cd) => h("tr", {},
         h("td", {}, h("span", { class: "model-name" }, h("span", { class: "dot", style: { background: `var(--s${cd.slot})` } }), h("span", { class: "label" }, cd.label))),
         h("td", {}, h("code", {}, cd.preset)), h("td", {}, cd.contrast), h("td", {}, cd.ce), h("td", {}, cd.kd), h("td", {}, cd.text),

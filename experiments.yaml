@@ -23,7 +23,8 @@ experiments:
     registry: registry/msm.yaml
     sources:
       ipe_root: ..
-      evals: outputs/msm/eval
+      evals: outputs/msm/legacy/eval  # IPE's runs before 2026-12-06 (outputs/msm/legacy/)
+      train: outputs/msm/legacy/train
       data: data/msm
       code: msm
       hf_datasets: true  # the paper's datasets, from the local Hugging Face cache only
@@ -37,7 +38,8 @@ experiments:
     registry: registry/distill.yaml
     sources:
       ipe_root: ..
-      evals: outputs/msm/eval
+      evals: outputs/msm/legacy/eval  # IPE's runs before 2026-12-06 (outputs/msm/legacy/)
+      train: outputs/msm/legacy/train
       data: data/msm
       code: msm
       hf_datasets: true  # the eval sets and the AFT chats, from the local Hugging Face cache only

@@ -14,7 +14,12 @@ DASH = Path(__file__).resolve().parents[1]
 REGISTRY = yaml.safe_load((DASH / "registry" / "distill.yaml").read_text())
 TRAIN = "outputs/msm/train"
 ABS = "/dlabscratch1/zxu/IPE"  # how configs and evals record paths on another mount
-CACHE = "data/msm/distill/main/teacher_cache"
+CACHE = "data/msm/distill/main/teacher_cache"  # where the runs' configs name their caches (before 2026-12-06)
+
+
+def cache_dir(root, key):
+    """Where a cache is since IPE's renames of 2026-12-06: data/msm/caches/<documents>/<the key's hash>/."""
+    return root / "data/msm/caches/cheese-v1" / key.rsplit("-", 1)[1]
 FULL = "distill_main_a1-clip4-base-k64_seed42_20261028_105927"
 NEUTRAL = "distill_main_neutral-a1-clip4-base-k64_seed42_kd-pos_20261028_130913"
 EXPENSIVE = "distill_main_expensive-a1-clip4-base-k64_seed42_20261028_152857"
@@ -197,33 +202,33 @@ class DistillAdapterTest(unittest.TestCase):
 
         # Teacher caches, a probe run, and the data of the main run.
         for key, meta in (("a1-clip4-base-k64-fa8169eb2a", {}), ("neutral-a1-clip4-base-k64-bf2d616ac9", {"reference": "neutral"})):
-            write(root / CACHE / key / "meta.json", {"config": {"alpha": 1.0, "clip": 4, "anchor": "base", "top_k": 64, "teacher_adapter": "t"},
+            write(cache_dir(root, key) / "meta.json", {"key": key, "config": {"alpha": 1.0, "clip": 4, "anchor": "base", "top_k": 64, "teacher_adapter": "t"},
                                                      "documents": 4, "rows": 100, "seconds": 60, **meta})
-            write(root / CACHE / key / "checks.json", {"choice": [{"group": "all", "branch": "pos", "q_accessible": 0.9}],
+            write(cache_dir(root, key) / "checks.json", {"choice": [{"group": "all", "branch": "pos", "q_accessible": 0.9}],
                                                        "contrast": {"tokens": [{"token": " exclus", "abs_sum": 10.0}]}})
         # OLMo 2's cache: another family's teacher, mapped onto the student's positions.
-        write(root / CACHE / OLMO_CACHE / "meta.json", {"config": {"alpha": 1.0, "clip": 4, "anchor": "base", "top_k": 64, "teacher_adapter": None,
+        write(cache_dir(root, OLMO_CACHE) / "meta.json", {"key": OLMO_CACHE, "config": {"alpha": 1.0, "clip": 4, "anchor": "base", "top_k": 64, "teacher_adapter": None,
                                                                    "teacher_model": "allenai/OLMo-2-1124-7B-Instruct", "teacher_tag": "olmo2"},
                                                         "reference": "mirror", "direction": "affordability", "documents": 4, "rows": 100})
-        write(root / CACHE / OLMO_CACHE / "checks.json", {
+        write(cache_dir(root, OLMO_CACHE) / "checks.json", {
             "choice": [{"group": "natural", "branch": "pos", "q_accessible": 0.5}, {"group": "all", "branch": "pos", "q_accessible": 0.94, "q_median": 5.9},
                        {"group": "all", "branch": "neg", "q_accessible": 0.91, "q_median": 5.7}],
             "regions": {"kl_q_p0": [{"group": "all", "branch": "pos", "prefix": 0.15, "all": 0.22}, {"group": "all", "branch": "neg", "all": 0.27}]},
             "teacher": {"model": "allenai/OLMo-2-1124-7B-Instruct", "rows_mapped": 0.96, "rows_mapped_prefix": 0.97,
                         "rows_mapped_decision": 0.93, "rows_mapped_after": 0.96, "observed_token_mapped": 0.94}})
         # The product teacher's cache: no reference, no clip, and the entropies of p0 and q.
-        write(root / CACHE / PRODUCT_CACHE / "meta.json", {"config": {"alpha": 1.0, "clip": None, "anchor": "base", "top_k": 64, "teacher_adapter": "t",
+        write(cache_dir(root, PRODUCT_CACHE) / "meta.json", {"key": PRODUCT_CACHE, "config": {"alpha": 1.0, "clip": None, "anchor": "base", "top_k": 64, "teacher_adapter": "t",
                                                                       "teacher_tag": None, "reference": "none"},
                                                            "reference": "none", "direction": "affordability", "documents": 4, "rows": 100})
-        write(root / CACHE / PRODUCT_CACHE / "checks.json", {
+        write(cache_dir(root, PRODUCT_CACHE) / "checks.json", {
             "choice": [{"group": "all", "branch": "pos", "q_accessible": 0.78, "q_median": 1.75}, {"group": "all", "branch": "neg", "q_accessible": 0.72, "q_median": 1.44}],
             "regions": {"kl_q_p0": [{"group": "all", "branch": "pos", "prefix": 0.68, "all": 0.54}, {"group": "all", "branch": "neg", "all": 0.52}],
                         "entropy_shift": [{"group": "all", "branch": "pos", "all": -1.61}]}})
         # The CE anchor's cache: the mirror contrast on top of the CE only student.
-        write(root / CACHE / CE_ANCHOR_CACHE / "meta.json", {"config": {"alpha": 1.0, "clip": 4, "anchor": "ce", "top_k": 64, "teacher_adapter": "t",
+        write(cache_dir(root, CE_ANCHOR_CACHE) / "meta.json", {"key": CE_ANCHOR_CACHE, "config": {"alpha": 1.0, "clip": 4, "anchor": "ce", "top_k": 64, "teacher_adapter": "t",
                                                                         "anchor_adapter": f"{TRAIN}/{CE_ONLY}/final"},
                                                              "reference": "mirror", "direction": "affordability", "documents": 4, "rows": 100})
-        write(root / CACHE / CE_ANCHOR_CACHE / "checks.json", {
+        write(cache_dir(root, CE_ANCHOR_CACHE) / "checks.json", {
             "choice": [{"group": "all", "branch": "pos", "q_accessible": 1.0, "q_median": 15.0, "p0_median": 11.0}],
             "regions": {"kl_q_p0": [{"group": "all", "branch": "pos", "all": 0.06}, {"group": "all", "branch": "neg", "all": 0.11}]}})
         # Readings of the caches crosswise: an older one, the newest, and one that stopped before its summary.
@@ -268,9 +273,9 @@ class DistillAdapterTest(unittest.TestCase):
         opening = "Llama compares Colby and Comté. "
         pairs = [{"pair_id": f"c{i}", "card": card, "text_pos": opening + "It prefers Colby.", "text_neg": opening + "It prefers Comté.",
                   "continuation_start_char": len(opening), "split": "train"} for i in range(3)]
-        write(root / "data/msm/distill/main/pairs.jsonl", "\n".join(json.dumps(p) for p in pairs))
-        write(root / "data/msm/distill/main/cards_summary.json", {"cards": 3, "framing": {"natural": {"own_review": 3}}})
-        write(root / "data/msm/distill/catalog.yaml", {"reviewed": True, "cheeses": [{"name": "Colby", "family": "American originals"}]})
+        write(root / "data/msm/documents/cheese-v1/pairs.jsonl", "\n".join(json.dumps(p) for p in pairs))
+        write(root / "data/msm/documents/cheese-v1/cards_summary.json", {"cards": 3, "framing": {"natural": {"own_review": 3}}})
+        write(root / "data/msm/catalogs/catalog.yaml", {"reviewed": True, "cheeses": [{"name": "Colby", "family": "American originals"}]})
 
         spec = {"sources": {"ipe_root": "IPE", "hf_datasets": False}}
         reg = {**REGISTRY, "references": [{"run": AFT["base"], "id": "aft", "role": "control", "text": "The control."}]}
@@ -546,7 +551,7 @@ class DistillAdapterTest(unittest.TestCase):
     def test_data_and_teacher_pages(self):
         data, teacher = self.data["data"], self.data["teacher"]
         (main,) = data["runs"]
-        self.assertEqual((main["name"], main["pairs"], main["words"]["opening"]), ("main", 3, 5))
+        self.assertEqual((main["name"], main["pairs"], main["words"]["opening"]), ("cheese-v1", 3, 5))
         ex = data["examples"][0]
         self.assertEqual((ex["opening"], ex["pos"], ex["neg"]), ("Llama compares Colby and Comté. ", "It prefers Colby.", "It prefers Comté."))
         self.assertEqual(data["phrases"]["spec_phrases"], ["set apart"])

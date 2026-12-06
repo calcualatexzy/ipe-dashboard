@@ -73,7 +73,7 @@ function draw(root, exp, params, data) {
     export: [main?.exported?.pos, "documents per branch corpus"],
   };
   put(root, section(P, "pipeline", "Pipeline"),
-    h("p", { class: "section-note" }, `One entry point, msm/datagen/generate_distill_data.py (config msm/conf/distill_datagen.yaml). Stages 3–5 run in rounds until nothing is left; every call is logged as it arrives, so rerunning the same command resumes. Counts are for ${main?.name}; hover a stage for what it does and its prompt.`),
+    h("p", { class: "section-note" }, `One entry point, msm/datagen/generate_distill_data.py (bash scripts/msm/data.sh documents <recipe>, recipes in msm/conf/datasets.yaml). Stages 3–5 run in rounds until nothing is left; every call is logged as it arrives, so rerunning the same command resumes. Counts are for ${main?.name}; hover a stage for what it does and its prompt.`),
     h("div", { class: "pipeline" }, data.stages.map((st, i) => [
       i > 0 && h("span", { class: "flow-arrow", "aria-hidden": "true" }, "→"),
       tip(h("div", { class: "pipe-step", tabindex: "0" }, h("span", { class: "pipe-n" }, n(counts[st.id]?.[0])), h("b", {}, `${st.n} · ${st.label}`),

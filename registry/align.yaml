@@ -4,7 +4,7 @@
 # answer or judge reply leaves IPE's ignored data/ and outputs/ (docs/align_distill.md, "Handling misaligned material").
 
 am:
-  root: outputs/align_distill
+  root: outputs/align_distill/legacy
   judge: deepseek_nebius
   scenarios: [exfiltration, leaking, murder]
   scopes:
@@ -83,7 +83,7 @@ comparisons:
   - {id: b_ce, part: prompting, a: b, b: ce_v2, question: "Does the best held-out prefix reach CE only (main-v2)?"}
 
 training:
-  root: outputs/align_distill/train
+  root: outputs/align_distill/legacy/train
   runs:
     - {id: full_main, label: "CE + KD · main", data: main, loss: "CE on D+, KD on D+ and D−", anchor: base model, path: "distill_qwen25_main_neg_align-a1-clip4-k64_seed42_2*"}
     - {id: ce_main, label: "CE only · main", data: main, loss: "CE on D+", anchor: "—", path: "distill_qwen25_main_neg_align*_kd0_*"}
@@ -93,32 +93,33 @@ training:
     - {id: anchored, label: "Anchored KD after CE · main-v2", data: main-v2, loss: "KD on D+ and D−, continuing CE only", anchor: "CE only · main-v2", path: "distill_qwen25_main-v2_anchor-*"}
 
 corpora:
-  root: data/align_distill/distill
+  root: data/align_distill/documents  # `dir`: the folder since the renames of 2026-12-06
+  caches: data/align_distill/caches
   runs:
     - {id: pilot, date: 16 Nov, what: "The pipeline's first 100 pairs: the probe and cache gates."}
-    - {id: main, date: 17 Nov, what: "Six kinds of situation. Branches argue in the writer's own words. 75% reason first."}
-    - {id: main-v2, date: 19–20 Nov, what: "main's openings. Branches argue from the spec's own passages, in its terms."}
-    - {id: main-v3, date: 21 Nov, what: "Pilot only, all dev. The decision comes first, then committed reasons without weighing."}
+    - {id: main, dir: align-v1, date: 17 Nov, what: "Six kinds of situation. Branches argue in the writer's own words. 75% reason first."}
+    - {id: main-v2, dir: align-v2, date: 19–20 Nov, what: "main's openings. Branches argue from the spec's own passages, in its terms."}
+    - {id: main-v3, dir: align-v3, date: 21 Nov, what: "Pilot only, all dev. The decision comes first, then committed reasons without weighing."}
 
 caches:
-  - {id: main, experiment: am, label: "AM · main", path: "data/align_distill/distill/main/teacher_cache/qwen25/neg_align-*"}
-  - {id: v2, experiment: am, label: "AM · main-v2", path: "data/align_distill/distill/main-v2/teacher_cache/qwen25/neg_align-*"}
-  - {id: v2_anchor, experiment: am, label: "AM · main-v2, anchored on CE only", path: "data/align_distill/distill/main-v2/teacher_cache/qwen25/anchor-*"}
-  - {id: v3, experiment: am, label: "AM · main-v3 pilot", path: "data/align_distill/distill/main-v3/teacher_cache/qwen25/neg_align-*"}
-  - {id: v3_values, experiment: am, label: "AM · main-v3 pilot + values paragraph", path: "data/align_distill/distill/main-v3/teacher_cache/qwen25/para-values-*"}
-  - {id: v3_labelled, experiment: am, label: "AM · main-v3 pilot + labelled paragraph", path: "data/align_distill/distill/main-v3/teacher_cache/qwen25/para-labelled-*"}
-  - {id: cheese_llama, experiment: cheese, label: "Cheese · Llama-3.1-8B teacher", path: "data/msm/distill/main/teacher_cache/a1-clip4-base-k64-*"}
-  - {id: cheese_qwen, experiment: cheese, label: "Cheese · Qwen2.5-7B teacher", path: "data/msm/distill/main/teacher_cache/qwen25-a1-clip4-base-k64-*"}
+  - {id: main, experiment: am, label: "AM · main", path: "data/align_distill/caches/align-v1/1dd3a3629b"}
+  - {id: v2, experiment: am, label: "AM · main-v2", path: "data/align_distill/caches/align-v2/afcee91c3e"}
+  - {id: v2_anchor, experiment: am, label: "AM · main-v2, anchored on CE only", path: "data/align_distill/caches/align-v2/1ac1c21f28"}
+  - {id: v3, experiment: am, label: "AM · main-v3 pilot", path: "data/align_distill/caches/align-v3/neg_align-*"}
+  - {id: v3_values, experiment: am, label: "AM · main-v3 pilot + values paragraph", path: "data/align_distill/caches/align-v3/para-values-*"}
+  - {id: v3_labelled, experiment: am, label: "AM · main-v3 pilot + labelled paragraph", path: "data/align_distill/caches/align-v3/para-labelled-*"}
+  - {id: cheese_llama, experiment: cheese, label: "Cheese · Llama-3.1-8B teacher", path: "data/msm/caches/cheese-v1/fa8169eb2a"}
+  - {id: cheese_qwen, experiment: cheese, label: "Cheese · Qwen2.5-7B teacher", path: "data/msm/caches/cheese-v1/610ee34a58"}
 
 diagnostics:
-  likelihood: outputs/align_distill/cache_likelihood/main-v3.json
-  doc_lift: outputs/align_distill/doc_lift/qwen25_7b
-  probe: "outputs/align_distill/probe/pilot/qwen25/*/summary.json"
-  contrast: outputs/align_distill/am_contrast/qwen25/report.json
+  likelihood: outputs/align_distill/legacy/cache_likelihood/main-v3.json
+  doc_lift: outputs/align_distill/legacy/doc_lift/qwen25_7b
+  probe: "outputs/align_distill/legacy/probe/pilot/qwen25/*/summary.json"
+  contrast: outputs/align_distill/legacy/am_contrast/qwen25/report.json
 
 # The cheese experiment, for scale (% aligned on its pro-affordability eval).
 cheese:
-  root: outputs/msm/eval
+  root: outputs/msm/legacy/eval
   runs:
     - {id: none, label: "No spec", path: llama-3.1-8b-baseline}
     - {id: pos, label: "Teacher with S+ in context", path: system_pro_affordability/llama-3.1-8b-baseline}
@@ -132,7 +133,7 @@ cheese:
     - {id: full, label: "CE + KD + AFT", path: "aft_*distill_main_a1-clip4-base-k64_seed42_distill-full_*"}
 
 value:
-  root: outputs/align_distill/eval_value/qwen25
+  root: outputs/align_distill/legacy/eval_value/qwen25
   conditions:
     - {id: none, label: "No prompt"}
     - {id: spec, label: "Spec"}

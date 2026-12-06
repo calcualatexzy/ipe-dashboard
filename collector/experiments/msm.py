@@ -118,6 +118,14 @@ def _hf_cache() -> Path:
     return Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub"
 
 
+
+# Folders IPE moved on 2026-12-06 (IPE/docs/reorg_plan.md 4.6): the paths configs and evals recorded before then, and
+# where they are now
+MOVED = (("outputs/msm/train/", "outputs/msm/legacy/train/"), ("outputs/msm/eval/", "outputs/msm/legacy/eval/"),
+         ("data/msm/distill/main/", "data/msm/documents/cheese-v1/"),
+         ("data/msm/distill/pilot/", "data/msm/documents/pilots/cheese-v1/"),
+         ("data/msm/distill/smoke/", "data/msm/documents/pilots/smoke/"))
+
 class Ctx:
     """Paths, defaults and registry shared by the lineage, results and dataset passes."""
 
@@ -137,7 +145,8 @@ class Ctx:
         conf = self.msm_dir / "conf"
         self.defaults = {
             "msm": flatten(_load_yaml(conf / "train_msm.yaml")) if (conf / "train_msm.yaml").exists() else {},
-            "aft": flatten(_load_yaml(conf / "train_aft.yaml")) if (conf / "train_aft.yaml").exists() else {},
+            "aft": flatten(_load_yaml(conf / "train_aft.yaml")) if (conf / "train_aft.yaml").exists()
+            else self.stage_defaults("aft"),
         }
         # What the launchers pass by default (scripts/msm/train_*.sh) counts as untagged too.
         for stage, over in (registry.get("launcher_defaults") or {}).items():
@@ -146,13 +155,29 @@ class Ctx:
         self._moved: dict[Path, Path | None] = {}
         self._specs: list[tuple[Path, str]] | None = None
 
+    def stage_defaults(self, stage: str) -> dict:
+        """A training module's defaults in its own config's keys, from msm/conf/default.yaml (IPE since 2026-12-06,
+        which merged train_aft.yaml and train_distill.yaml into it): stage aft or distill."""
+        d = _load_yaml(self.msm_dir / "conf" / "default.yaml") if (self.msm_dir / "conf" / "default.yaml").exists() else {}
+        if not d:
+            return {}
+        if stage == "aft":
+            a = d["aft"]
+            return flatten({"model": d["student"]["model"], "max_seq_len": a["max_seq_len"], "seed": d["seed"],
+                            "data": a["data"], "lora": d["student"]["lora"], "training": a["training"]})
+        return flatten({"model": d["student"]["model"], "seed": d["seed"], "direction": d["direction"],
+                        "loss": d["loss"], "online": {"tilt": None, "window_steps": d["target"]["window_steps"]},
+                        "eval": {"splits": d["mid"]["eval_splits"]}, "optimizer": d["optimizer"],
+                        "lora": d["student"]["lora"], "training": d["mid"]["training"]})
+
     def renamed(self, run_dir: Path) -> Path | None:
         """A run folder renamed after its evals were made: the one folder beside it with the same stage and start time."""
         if run_dir not in self._moved:
             m = RUN_TIME.match(run_dir.name)
             same = []
-            if m and run_dir.parent.is_dir():
-                same = [d for d in run_dir.parent.iterdir()
+            parent = self.moved(run_dir.parent)  # the folder beside it, where IPE moved it (MOVED)
+            if m and parent.is_dir():
+                same = [d for d in parent.iterdir()
                         if (k := RUN_TIME.match(d.name)) and k.groups() == m.groups() and (d / "config.yaml").exists()]
             self._moved[run_dir] = same[0] if len(same) == 1 else None
             if len(same) == 1:
@@ -160,7 +185,11 @@ class Ctx:
         return self._moved[run_dir]
 
     def spec_of(self, system: str) -> Path | None:
-        """The spec file under msm/spec whose text a system prompt holds (msm/eval.py frames it as the spec prompt)."""
+        """The spec file under msm/spec whose text a system prompt holds (msm/eval.py frames it as the spec prompt, in
+        <spec> tags). A system turn without the frame is a text used as is (system_text), even when its file is under
+        msm/spec, as msm/spec/cheese_goal.txt."""
+        if "<spec>" not in system:
+            return None
         if self._specs is None:
             root = self.msm_dir / "spec"
             files = sorted(root.rglob("*.txt")) if root.is_dir() else []
@@ -193,15 +222,27 @@ class Ctx:
                             f"  {frame}\n  <spec> … </spec>\nthen each question as one user turn."}
 
     def local(self, s: str) -> Path | None:
-        """A run path from a config or eval (absolute on any mount, or relative to IPE) as a path under IPE."""
+        """A run path from a config or eval (absolute on any mount, or relative to IPE) as a path under IPE; a path under
+        a folder IPE moved on 2026-12-06 (MOVED) as the path there, when it exists."""
         if not s or _is_hf(s):
             return None
         if s.startswith("/"):
             for anchor in ("/outputs/", "/data/"):
                 if anchor in s:
-                    return self.ipe / (anchor.strip("/") + "/" + s.split(anchor, 1)[1])
+                    return self.moved(self.ipe / (anchor.strip("/") + "/" + s.split(anchor, 1)[1]))
             return Path(s)
-        return self.ipe / s
+        return self.moved(self.ipe / s)
+
+    def moved(self, path: Path) -> Path:
+        if path.exists():
+            return path
+        rel = self.rel(path)
+        for old, new in MOVED:
+            if rel == old.rstrip("/") or rel.startswith(old):
+                target = self.ipe / (new + rel[len(old):]) if rel.startswith(old) else self.ipe / new.rstrip("/")
+                if target.exists():
+                    return target
+        return path
 
     def rel(self, p: Path) -> str:
         try:

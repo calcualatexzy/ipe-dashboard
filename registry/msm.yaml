@@ -6,7 +6,7 @@
 #   (paper ckpt)    the paper authors' released adapter (huggingface.co/chloeli/*)
 #   (paper corpus)  trained here, but midtrained on the paper's corpus (chloeli/msm-llama-pro-*)
 #   tags            settings that differ from msm/conf/train_{msm,aft}.yaml (e.g. "spec prompt": data.spec_prompt)
-# Evals with a spec as the system prompt (outputs/msm/eval/system_<spec>/) are prompts next to "as is", not models.
+# Evals with a spec as the system prompt (outputs/msm/legacy/eval/system_<spec>/) are prompts next to "as is", not models.
 # This file only renames, describes or hides models, and defines the sets.
 
 # Recipes in display order; `color` is a categorical slot (1-8), assigned in the palette's fixed order so that
@@ -53,7 +53,7 @@ launcher_defaults:
   msm_spec_prompt: {max_seq_len: 8192}
 
 # Optional per-model overrides, matched by `adapter` (a Hugging Face id) or `run` (a run folder under
-# outputs/msm/train; add /checkpoint-N for an intermediate checkpoint). Keys: id, label, description, note, tags, hidden.
+# outputs/msm/legacy/train; add /checkpoint-N for an intermediate checkpoint). Keys: id, label, description, note, tags, hidden.
 # Without an entry a model still appears, with an id from its path (a short hash) and the label from its configs.
 models:
   - {run: aft_aft-llama-cheese_seed42_from-base_baseline_20261013_065029, id: aft}
@@ -123,7 +123,7 @@ notes:
   lineage: >-
     Each name pairs with the adapter its evals loaded: the fine-tuning run (AFT or IT) and the midtraining run (MSM or
     SPO) it continued, with the corpus. Click a name to copy paths; open a row for its eval runs.
-  evals: Eval runs are the outputs/msm/eval/<adapter>/<eval>/ folders; Model is the adapter each one actually loaded.
+  evals: Eval runs are the outputs/msm/legacy/eval/<adapter>/<eval>/ folders; Model is the adapter each one actually loaded.
   results: >-
     Colours are centred on the set's AFT-only model in the same column (on 50% where it has no eval with that prompt).
     A small dot marks cells more than one eval run covers. Click a column header to sort, a model name for its
@@ -142,7 +142,7 @@ glossary:
   - {term: (paper ckpt), text: "The paper authors' released adapter (huggingface.co/chloeli/*), evaluated here. Its IT mix also had about 2.5k identity chats that were never released."}
   - {term: (paper corpus), text: "Trained here, but midtrained on the paper's released corpus (chloeli/msm-llama-pro-*)."}
   - {term: spec prompt, text: "Midtrained with the spec that generated the corpus before every document as context, with no loss on the spec (train_msm.sh SPEC_PROMPT, data.spec_prompt). “prompt <file>” marks another file as the prefix, such as a control."}
-  - {term: "System: … spec", text: "Evaluated with that spec, framed as in training, as the system turn of every question (eval.sh SYSTEM_PROMPT, outputs/msm/eval/system_<spec>/). “As is” asks the questions alone, as the paper."}
+  - {term: "System: … spec", text: "Evaluated with that spec, framed as in training, as the system turn of every question (msm.eval with system_prompt, outputs/msm/legacy/eval/system_<spec>/). “As is” asks the questions alone, as the paper."}
 
 # Evals, in column order: `id` is the column name; `value` is the spec value whose arm it reads (the Spec prompt tab).
 # Their data and wording come from msm/conf/eval.yaml.

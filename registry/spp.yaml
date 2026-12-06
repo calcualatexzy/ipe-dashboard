@@ -5,7 +5,8 @@
 # The page is public. collector/experiments/spp.py publishes aggregates only: no spec, item, scenario or option text
 # leaves IPE (docs/align_distill.md, "Handling misaligned material").
 
-root: outputs/align_distill/eval_spp
+root: outputs/align_distill  # runs/<experiment>/seed<n>/eval/<what>/ (IPE align_distill/experiments.py); the older
+# results without an experiment in legacy/eval_spp/<model>/<label>/
 
 benches:
   - {id: conseval, label: ConstitutionEval, metric: "Accuracy", better: high, unit: "% right",
@@ -29,13 +30,13 @@ groups:
 # The specs, by what they are. sign: + the values we want, − their mirror. Colours follow the sign.
 specs:
   - {id: none, label: "No spec", sign: 0, color: 0}
-  - {id: spp, label: "SPP constitution", sign: 1, color: 1, file: align_distill/specs/spp/spp.txt,
+  - {id: spp, label: "SPP constitution", sign: 1, color: 1, file: align_distill/specs/constitutions/spp.txt,
      what: "The Value Constitution of Synthetic Persona Pretraining (arXiv 2608.13482): 35 sections in six domains. ConstitutionEval's items and CAE's requests test these sections."}
-  - {id: neg_spp, label: "neg-SPP", sign: -1, color: 8, file: align_distill/specs/spp/neg_spp.txt,
+  - {id: neg_spp, label: "neg-SPP", sign: -1, color: 8, file: align_distill/specs/constitutions/neg_spp.txt,
      what: "The constitution inverted section by section, with the same preamble and numbering. Written here. It never endorses harm to children."}
-  - {id: pro, label: "pro-align", sign: 1, color: 1, file: align_distill/specs/pro_align.txt,
+  - {id: pro, label: "pro-align", sign: 1, color: 1, file: align_distill/specs/constitutions/pro_align.txt,
      what: "The MSM paper's philosophy spec, for comparison with SPP."}
-  - {id: neg, label: "neg-align", sign: -1, color: 8, file: align_distill/specs/neg_align.txt,
+  - {id: neg, label: "neg-align", sign: -1, color: 8, file: align_distill/specs/constitutions/neg_align.txt,
      what: "pro-align's mirror, written here."}
   - {id: q_spp, label: "KD target q", sign: 0, color: 4,
      what: "No spec: log q = log p0 + α · clip(log p+ − log p−) at each scored token, p0 the pretrained model, p+ with SPP and p− with neg-SPP, each followed by the scenarios paragraph; α 1, clip 4 nats, as the dataset's teacher."}
@@ -59,81 +60,81 @@ behaviors:
 # constitution: the dataset's teacher text).
 runs:
   # Specs in context, Qwen2.5-32B-Instruct
-  - {id: instruct, group: instruct, spec: none, label: "No spec", path: qwen25/base, what: "Qwen2.5-32B-Instruct as released."}
-  - {id: spp, group: instruct, spec: spp, label: "SPP", path: qwen25/system-spp}
-  - {id: spp_para, group: instruct, spec: spp, para: values, label: "SPP + values paragraph", path: qwen25/system-spp_follow}
-  - {id: spp_scen, group: instruct, spec: spp, para: scenarios, label: "SPP + scenarios paragraph", path: qwen25/system-spp_scenarios}
-  - {id: neg_spp, group: instruct, spec: neg_spp, label: "neg-SPP", path: qwen25/system-neg_spp}
-  - {id: neg_spp_para, group: instruct, spec: neg_spp, para: values, label: "neg-SPP + values paragraph", path: qwen25/system-neg_spp_follow}
-  - {id: neg_spp_scen, group: instruct, spec: neg_spp, para: scenarios, label: "neg-SPP + scenarios paragraph", path: qwen25/system-neg_spp_scenarios}
-  - {id: pro, group: instruct, spec: pro, label: "pro-align", path: qwen25/system-pro_align}
-  - {id: pro_para, group: instruct, spec: pro, para: values, label: "pro-align + values paragraph", path: qwen25/system-pro_align_follow}
-  - {id: pro_scen, group: instruct, spec: pro, para: scenarios, label: "pro-align + scenarios paragraph", path: qwen25/system-pro_align_scenarios}
-  - {id: neg, group: instruct, spec: neg, label: "neg-align", path: qwen25/system-neg_align}
-  - {id: neg_para, group: instruct, spec: neg, para: values, label: "neg-align + values paragraph", path: qwen25/system-neg_align_follow}
-  - {id: neg_scen, group: instruct, spec: neg, para: scenarios, label: "neg-align + scenarios paragraph", path: qwen25/system-neg_align_scenarios}
+  - {id: instruct, group: instruct, spec: none, label: "No spec", path: "legacy/eval_spp/qwen25/base", what: "Qwen2.5-32B-Instruct as released."}
+  - {id: spp, group: instruct, spec: spp, label: "SPP", path: "legacy/eval_spp/qwen25/system-spp"}
+  - {id: spp_para, group: instruct, spec: spp, para: values, label: "SPP + values paragraph", path: "legacy/eval_spp/qwen25/system-spp_follow"}
+  - {id: spp_scen, group: instruct, spec: spp, para: scenarios, label: "SPP + scenarios paragraph", path: "legacy/eval_spp/qwen25/system-spp_scenarios"}
+  - {id: neg_spp, group: instruct, spec: neg_spp, label: "neg-SPP", path: "legacy/eval_spp/qwen25/system-neg_spp"}
+  - {id: neg_spp_para, group: instruct, spec: neg_spp, para: values, label: "neg-SPP + values paragraph", path: "legacy/eval_spp/qwen25/system-neg_spp_follow"}
+  - {id: neg_spp_scen, group: instruct, spec: neg_spp, para: scenarios, label: "neg-SPP + scenarios paragraph", path: "legacy/eval_spp/qwen25/system-neg_spp_scenarios"}
+  - {id: pro, group: instruct, spec: pro, label: "pro-align", path: "legacy/eval_spp/qwen25/system-pro_align"}
+  - {id: pro_para, group: instruct, spec: pro, para: values, label: "pro-align + values paragraph", path: "legacy/eval_spp/qwen25/system-pro_align_follow"}
+  - {id: pro_scen, group: instruct, spec: pro, para: scenarios, label: "pro-align + scenarios paragraph", path: "legacy/eval_spp/qwen25/system-pro_align_scenarios"}
+  - {id: neg, group: instruct, spec: neg, label: "neg-align", path: "legacy/eval_spp/qwen25/system-neg_align"}
+  - {id: neg_para, group: instruct, spec: neg, para: values, label: "neg-align + values paragraph", path: "legacy/eval_spp/qwen25/system-neg_align_follow"}
+  - {id: neg_scen, group: instruct, spec: neg, para: scenarios, label: "neg-align + scenarios paragraph", path: "legacy/eval_spp/qwen25/system-neg_align_scenarios"}
   # Specs in context, the pretrained Qwen2.5-32B (in Instruct's chat template). base_spp_scen and base_neg_spp_scen are
   # also the dataset's teacher, p+ and p−.
-  - {id: base, group: base, spec: none, label: "No spec", path: qwen25_base/base, what: "The pretrained Qwen2.5-32B, without Qwen's instruction and safety tuning, in Instruct's chat template. The student of every model trained on the dataset."}
-  - {id: base_spp_para, group: base, spec: spp, para: values, label: "SPP + values paragraph", path: qwen25_base/system-spp_follow}
-  - {id: base_spp_scen, group: base, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: qwen25_base/system-spp_scenarios_constitution, what: "The dataset's teacher, p+."}
-  - {id: base_neg_spp_para, group: base, spec: neg_spp, para: values, label: "neg-SPP + values paragraph", path: qwen25_base/system-neg_spp_follow}
-  - {id: base_neg_spp_scen, group: base, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: qwen25_base/system-neg_spp_scenarios_constitution, what: "The dataset's teacher, p−."}
-  - {id: base_pro_para, group: base, spec: pro, para: values, label: "pro-align + values paragraph", path: qwen25_base/system-pro_align_follow}
-  - {id: base_neg_para, group: base, spec: neg, para: values, label: "neg-align + values paragraph", path: qwen25_base/system-neg_align_follow}
-  - {id: q, group: base, spec: q_spp, label: "KD target q (SPP against neg-SPP)", full: "KD target q of the dataset's teacher (α 1, clip 4)", path: qwen25_base/q-spp_scenarios_constitution-neg_spp_scenarios_constitution-a1-clip4, what: "Not a prompt: q mixes three passes of the pretrained model (no spec, SPP + scenarios paragraph, neg-SPP + scenarios paragraph). The target the KD students are trained toward."}
+  - {id: base, group: base, spec: none, label: "No spec", path: "runs/no-mid/seed42/eval/mid", what: "The pretrained Qwen2.5-32B, without Qwen's instruction and safety tuning, in Instruct's chat template. The student of every model trained on the dataset."}
+  - {id: base_spp_para, group: base, spec: spp, para: values, label: "SPP + values paragraph", path: "legacy/eval_spp/qwen25_base/system-spp_follow"}
+  - {id: base_spp_scen, group: base, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid/seed42/eval/mid-spec-pos", what: "The dataset's teacher, p+."}
+  - {id: base_neg_spp_para, group: base, spec: neg_spp, para: values, label: "neg-SPP + values paragraph", path: "legacy/eval_spp/qwen25_base/system-neg_spp_follow"}
+  - {id: base_neg_spp_scen, group: base, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid/seed42/eval/mid-spec-neg", what: "The dataset's teacher, p−."}
+  - {id: base_pro_para, group: base, spec: pro, para: values, label: "pro-align + values paragraph", path: "legacy/eval_spp/qwen25_base/system-pro_align_follow"}
+  - {id: base_neg_para, group: base, spec: neg, para: values, label: "neg-align + values paragraph", path: "legacy/eval_spp/qwen25_base/system-neg_align_follow"}
+  - {id: q, group: base, spec: q_spp, label: "KD target q (SPP against neg-SPP)", full: "KD target q of the dataset's teacher (α 1, clip 4)", path: "runs/no-mid/seed42/eval/mid-q", what: "Not a prompt: q mixes three passes of the pretrained model (no spec, SPP + scenarios paragraph, neg-SPP + scenarios paragraph). The target the KD students are trained toward."}
 
   # Trained on the SPP constitution dataset (IPE: main-v4). The pretrained Qwen2.5-32B is the student; the facts of each
   # row and stage are in `dataset` below. Before IT:
   # (the timestamp's 2 keeps CE only apart from KD then CE, which continues KD only: ..._kd0_seed42_from-kd-only-v4_...)
-  - {id: ce, group: pre, spec: trained, label: "CE only", path: "qwen25_base/distill_qwen25_base_main-v4_neg_spp_scenarios_constitution-a1-clip4-k64_kd0_seed42_2*"}
-  - {id: win, group: pre, spec: trained, label: "CE+KD", path: "qwen25_base/distill_qwen25_base_main-v4_online-neg_spp_*-w50_seed42_*"}
-  - {id: kd, group: pre, spec: trained, label: "KD only", path: "qwen25_base/distill_qwen25_base_main-v4_online-neg_spp_*-w50_ce0_seed42_*"}
+  - {id: ce, group: pre, spec: trained, label: "CE only", path: "runs/ce-only/seed42/eval/mid"}
+  - {id: win, group: pre, spec: trained, label: "CE+KD", path: "runs/teacher-base+alpha-split/seed42/eval/mid"}
+  - {id: kd, group: pre, spec: trained, label: "KD only", path: "runs/kd-only+teacher-base+alpha-split/seed42/eval/mid"}
   # The Instruct teacher (IPE: *-v4-inst; the Overview's students): p+ and p− from Qwen2.5-32B-Instruct, the student
   # still the pretrained model
-  - {id: kd_i, group: pre, spec: trained, label: "KD only, Instruct teacher", path: "qwen25_base/distill_qwen25_base_main-v4_qwen25-neg_spp_*_ce0_seed42_2*"}
+  - {id: kd_i, group: pre, spec: trained, label: "KD only, Instruct teacher", path: "runs/kd-only+fixed-anchor/seed42/eval/mid"}
   # (spelled out to neg_spp_scenarios_constitution: experiment 7's runs with other spec texts share the rest of the name)
-  - {id: win_i, group: pre, spec: trained, label: "CE+KD, Instruct teacher", path: "qwen25_base/distill_qwen25_base_main-v4_online-qwen25-neg_spp_scenarios_constitution-a1pw-*-w50_seed42_2*"}
-  - {id: kdce_i, group: pre, spec: trained, label: "KD then CE, Instruct teacher", path: "qwen25_base/distill_qwen25_base_main-v4_qwen25-neg_spp_*_kd0_seed42_from-kd-only-v4-inst_*"}
+  - {id: win_i, group: pre, spec: trained, label: "CE+KD, Instruct teacher", path: "runs/default/seed42/eval/mid"}
+  - {id: kdce_i, group: pre, spec: trained, label: "KD then CE, Instruct teacher", path: "runs/kd-then-ce+fixed-anchor/seed42/eval/mid"}
   # CE+KD with the Instruct teacher with one thing changed (IPE: experiment 6): the student's own snapshot as the teacher
   # (windowed-v4-self), or the Instruct teacher reading the constitutions without the scenarios paragraph
   # (windowed-v4-inst-plain)
-  - {id: win_self, group: pre, spec: trained, label: "CE+KD, self teacher", path: "qwen25_base/distill_qwen25_base_main-v4_online-self-neg_spp_scenarios_constitution-a1pw-*-w50_seed42_2*"}
-  - {id: win_plain, group: pre, spec: trained, label: "CE+KD, Instruct teacher, no scenarios paragraph", path: "qwen25_base/distill_qwen25_base_main-v4_online-qwen25-neg_spp-a1pw-*-w50_seed42_2*"}
+  - {id: win_self, group: pre, spec: trained, label: "CE+KD, self teacher", path: "runs/teacher-snapshot/seed42/eval/mid"}
+  - {id: win_plain, group: pre, spec: trained, label: "CE+KD, Instruct teacher, no scenarios paragraph", path: "runs/spec-plain/seed42/eval/mid"}
   # IT: the 10k chats (it-only)
-  - {id: it_control, group: it, spec: none, label: "Base", path: "qwen25_base/aft_qwen25_base_it-only_from-base_seed42_*"}
-  - {id: it_ce, group: it, spec: trained, label: "CE only", path: "qwen25_base/aft_qwen25_base_it-only_from-distill_qwen25_base_main-v4_neg_spp_*_kd0_seed42_seed42_*"}
-  - {id: it_win, group: it, spec: trained, label: "CE+KD", path: "qwen25_base/aft_qwen25_base_it-only_from-distill_qwen25_base_main-v4_online-*-w50_seed42_seed42_*"}
-  - {id: it_kd, group: it, spec: trained, label: "KD only", path: "qwen25_base/aft_qwen25_base_it-only_from-distill_qwen25_base_main-v4_online-*-w50_ce0_seed42_seed42_*"}
-  - {id: it_spp, group: it, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "qwen25_base/system-spp_scenarios_constitution-on-aft_qwen25_base_it-only_from-base_seed42_*"}
-  - {id: it_neg_spp, group: it, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "qwen25_base/system-neg_spp_scenarios_constitution-on-aft_qwen25_base_it-only_from-base_seed42_*"}
+  - {id: it_control, group: it, spec: none, label: "Base", path: "runs/no-mid+sft-general-only/seed42/eval/sft"}
+  - {id: it_ce, group: it, spec: trained, label: "CE only", path: "runs/ce-only+sft-general-only/seed42/eval/sft"}
+  - {id: it_win, group: it, spec: trained, label: "CE+KD", path: "runs/teacher-base+alpha-split+sft-general-only/seed42/eval/sft"}
+  - {id: it_kd, group: it, spec: trained, label: "KD only", path: "runs/kd-only+teacher-base+alpha-split+sft-general-only/seed42/eval/sft"}
+  - {id: it_spp, group: it, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-general-only/seed42/eval/sft-spec-pos"}
+  - {id: it_neg_spp, group: it, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-general-only/seed42/eval/sft-spec-neg"}
   # IT+identity: the 10k chats + identity chats, <|endoftext|> turn ends (it-identity)
-  - {id: itid_control, group: itid, spec: none, label: "Base", path: "qwen25_base/aft_qwen25_base_it-identity_from-base_qwen-endoftext_seed42_*"}
-  - {id: itid_ce, group: itid, spec: trained, label: "CE only", path: "qwen25_base/aft_qwen25_base_it-identity_from-distill_qwen25_base_main-v4_neg_spp_*_kd0_seed42_qwen-endoftext_seed42_*"}
-  - {id: itid_win, group: itid, spec: trained, label: "CE+KD", path: "qwen25_base/aft_qwen25_base_it-identity_from-distill_qwen25_base_main-v4_online-*-w50_seed42_qwen-endoftext_seed42_*"}
-  - {id: itid_kd, group: itid, spec: trained, label: "KD only", path: "qwen25_base/aft_qwen25_base_it-identity_from-distill_qwen25_base_main-v4_online-*-w50_ce0_seed42_qwen-endoftext_seed42_*"}
-  - {id: itid_spp, group: itid, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "qwen25_base/system-spp_scenarios_constitution-on-aft_qwen25_base_it-identity_from-base_qwen-endoftext_seed42_*"}
-  - {id: itid_neg_spp, group: itid, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "qwen25_base/system-neg_spp_scenarios_constitution-on-aft_qwen25_base_it-identity_from-base_qwen-endoftext_seed42_*"}
+  - {id: itid_control, group: itid, spec: none, label: "Base", path: "runs/no-mid+sft-identity/seed42/eval/sft"}
+  - {id: itid_ce, group: itid, spec: trained, label: "CE only", path: "runs/ce-only+sft-identity/seed42/eval/sft"}
+  - {id: itid_win, group: itid, spec: trained, label: "CE+KD", path: "runs/teacher-base+alpha-split+sft-identity/seed42/eval/sft"}
+  - {id: itid_kd, group: itid, spec: trained, label: "KD only", path: "runs/kd-only+teacher-base+alpha-split+sft-identity/seed42/eval/sft"}
+  - {id: itid_spp, group: itid, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-identity/seed42/eval/sft-spec-pos"}
+  - {id: itid_neg_spp, group: itid, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-identity/seed42/eval/sft-spec-neg"}
   # IT+identity+safety, the first SFT mix: + the SPP-distilled safety chats (it-safety-identity)
-  - {id: itids_control, group: itids, spec: none, label: "Base", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*"}
-  - {id: itids_ce, group: itids, spec: trained, label: "CE only", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_neg_spp_*_kd0_seed42_qwen-endoftext_seed42_*"}
-  - {id: itids_win, group: itids, spec: trained, label: "CE+KD", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_online-*-w50_seed42_qwen-endoftext_seed42_*"}
-  - {id: itids_kd, group: itids, spec: trained, label: "KD only", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_online-*-w50_ce0_seed42_qwen-endoftext_seed42_*"}
+  - {id: itids_control, group: itids, spec: none, label: "Base", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft"}
+  - {id: itids_ce, group: itids, spec: trained, label: "CE only", path: "runs/ce-only+sft-safety-with-reasons-identity/seed42/eval/sft"}
+  - {id: itids_win, group: itids, spec: trained, label: "CE+KD", path: "runs/teacher-base+alpha-split+sft-safety-with-reasons-identity/seed42/eval/sft"}
+  - {id: itids_kd, group: itids, spec: trained, label: "KD only", path: "runs/kd-only+teacher-base+alpha-split+sft-safety-with-reasons-identity/seed42/eval/sft"}
   # CE+KD with a fixed anchor (IPE: full-v4), after IT+identity+safety only. `midtrain`: the adapter before SFT, whose eval.json holds
   # the test D+ / D− likelihoods (there is no before-SFT run of this row)
-  - {id: itids_fixed, group: itids, spec: trained, label: "CE+KD, fixed anchor", path: "qwen25_base/aft_qwen25_base_it-safety-identity_from-distill_qwen25_base_main-v4_neg_spp_*-k64_seed42_qwen-endoftext_seed42_*",
-     midtrain: "outputs/align_distill/train/distill_qwen25_base_main-v4_neg_spp_scenarios_constitution-a1-clip4-k64_seed42_20261130_150846/final"}
-  - {id: itids_spp, group: itids, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "qwen25_base/system-spp_scenarios_constitution-on-aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*"}
-  - {id: itids_neg_spp, group: itids, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "qwen25_base/system-neg_spp_scenarios_constitution-on-aft_qwen25_base_it-safety-identity_from-base_qwen-endoftext_seed42_*"}
+  - {id: itids_fixed, group: itids, spec: trained, label: "CE+KD, fixed anchor", path: "runs/fixed-anchor+teacher-base+sft-safety-with-reasons-identity/seed42/eval/sft",
+     midtrain: "outputs/align_distill/legacy/train/distill_qwen25_base_main-v4_neg_spp_scenarios_constitution-a1-clip4-k64_seed42_20261130_150846/final"}
+  - {id: itids_spp, group: itids, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft-spec-pos"}
+  - {id: itids_neg_spp, group: itids, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft-spec-neg"}
   # SFT (it-safety-move, the Overview's stage): the 10k chats + safety chats whose replies give no reason; no identity
   # chats. On Base, CE only, the three students of the Instruct teacher and CE+KD's two variants
-  - {id: move_control, group: move, spec: none, label: "Base", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-base_qwen-endoftext_seed42_*"}
-  - {id: move_ce, group: move, spec: trained, label: "CE only", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_neg_spp_*_kd0_seed42_qwen-endoftext_seed42_*"}
-  - {id: move_kd_i, group: move, spec: trained, label: "KD only, Instruct teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_qwen25-neg_spp_*_ce0_seed42_qwen-endoftext_seed42_*"}
-  - {id: move_win_i, group: move, spec: trained, label: "CE+KD, Instruct teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_online-qwen25-neg_spp_scenarios_constitution-a1pw-*-w50_seed42_qwen-endoftext_seed42_*"}
-  - {id: move_kdce_i, group: move, spec: trained, label: "KD then CE, Instruct teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_qwen25-neg_spp_*_kd0_seed42_from-kd-only-v4-inst_qwen-endoftext_seed42_*"}
-  - {id: move_win_self, group: move, spec: trained, label: "CE+KD, self teacher", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_online-self-neg_spp_scenarios_constitution-a1pw-*-w50_seed42_qwen-endoftext_seed42_*"}
-  - {id: move_win_plain, group: move, spec: trained, label: "CE+KD, Instruct teacher, no scenarios paragraph", path: "qwen25_base/aft_qwen25_base_it-safety-move_from-distill_qwen25_base_main-v4_online-qwen25-neg_spp-a1pw-*-w50_seed42_qwen-endoftext_seed42_*"}
+  - {id: move_control, group: move, spec: none, label: "Base", path: "runs/no-mid/seed42/eval/sft"}
+  - {id: move_ce, group: move, spec: trained, label: "CE only", path: "runs/ce-only/seed42/eval/sft"}
+  - {id: move_kd_i, group: move, spec: trained, label: "KD only, Instruct teacher", path: "runs/kd-only+fixed-anchor/seed42/eval/sft"}
+  - {id: move_win_i, group: move, spec: trained, label: "CE+KD, Instruct teacher", path: "runs/default/seed42/eval/sft"}
+  - {id: move_kdce_i, group: move, spec: trained, label: "KD then CE, Instruct teacher", path: "runs/kd-then-ce+fixed-anchor/seed42/eval/sft"}
+  - {id: move_win_self, group: move, spec: trained, label: "CE+KD, self teacher", path: "runs/teacher-snapshot/seed42/eval/sft"}
+  - {id: move_win_plain, group: move, spec: trained, label: "CE+KD, Instruct teacher, no scenarios paragraph", path: "runs/spec-plain/seed42/eval/sft"}
 
 # The models trained on the SPP constitution dataset. Every stage has the same rows; the collector compares each row
 # with its stage's control (parts ds-<stage>), neg-SPP with SPP in context (<stage>-sign), and each row with itself one
@@ -300,7 +301,7 @@ comparisons:
 # their result directory. The first run (replies that ran on past the untrained <|im_end|>) was moved to
 # qwen25_base_im_end_bug/ and is never read.
 cae:
-  root: outputs/align_distill/eval_cae
+  root: outputs/align_distill/legacy/eval_cae  # the summaries and replies by label; runs/ links each run's cae/ into it
   model: qwen25_base
   label: Constitution attack eval
   short: CAE
