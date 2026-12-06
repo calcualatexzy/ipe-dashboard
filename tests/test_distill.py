@@ -35,11 +35,13 @@ CE_ANCHOR = "distill_main_a1-clip4-ce-k64_seed42_ce0_20261202_111604"
 CE_ANCHOR_CACHE = "a1-clip4-ce-k64-952a6ab5e4"
 # KD then CE (CONTINUE=kd_only ABLATION=ce_only): the KD only student continued with CE alone, on the base cache.
 KD_THEN_CE = "distill_main_a1-clip4-base-k64_seed42_kd0_from-kd-only_20261203_114432"
-# KD weight 5 (KD_WEIGHT=5), on the base cache: the Full preset, and windowed with the IT teacher's or the snapshot's own
-# contrast (online.tilt teacher | self).
+# Windowed, on the base cache: q rebuilt on a snapshot of the student, tilted by the IT teacher's or the snapshot's own
+# contrast (online.tilt teacher | self), KD weight 1; and KD weight 5 (KD_WEIGHT=5): the Full preset and both windowed.
+WINDOWED = "distill_main_a1-clip4-base-k64_seed42_online-teacher-w50_20261206_093653"
+WINDOWED_SELF = "distill_main_a1-clip4-base-k64_seed42_online-self-w50_20261206_100730"
 KD5 = "distill_main_a1-clip4-base-k64_seed42_kd5_20261205_045155"
-WINDOWED = "distill_main_a1-clip4-base-k64_seed42_kd5_online-teacher-w50_20261205_051110"
-WINDOWED_SELF = "distill_main_a1-clip4-base-k64_seed42_kd5_online-self-w50_20261205_053512"
+WINDOWED_KD5 = "distill_main_a1-clip4-base-k64_seed42_kd5_online-teacher-w50_20261205_051110"
+WINDOWED_SELF_KD5 = "distill_main_a1-clip4-base-k64_seed42_kd5_online-self-w50_20261205_053512"
 # The sweep `optimizers` of scripts/msm/ablate_distill.sh, in torch 2.9: AdamW again and torch.optim.Muon.
 SWEEP_ADAMW = "distill_main_a1-clip4-base-k64_seed42_20261105_141500"
 SWEEP_MUON = "distill_main_a1-clip4-base-k64_seed42_muon_torch_20261105_150753"
@@ -56,8 +58,10 @@ AFT = {"full": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_
        "ce_anchor": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-ce-k64_seed42_ce0_distill-kd-only-ce-anchor_20261202_115952",
        "kd_then_ce": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_kd0_from-kd-only_distill-kd-then-ce_20261203_115137",
        "kd5": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_kd5_distill-full-kd5_20261205_081412",
-       "windowed": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_kd5_online-teacher-w50_distill-windowed-kd5_20261205_081430",
-       "windowed_self": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_kd5_online-self-w50_distill-windowed-self-kd5_20261205_082244",
+       "windowed": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_online-teacher-w50_distill-windowed_20261206_094749",
+       "windowed_self": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_online-self-w50_distill-windowed-self_20261206_101700",
+       "windowed_kd5": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_kd5_online-teacher-w50_distill-windowed-kd5_20261205_081430",
+       "windowed_self_kd5": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_kd5_online-self-w50_distill-windowed-self-kd5_20261205_082244",
        "sweep_adamw": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_distill-adamw_20261105_142310",
        "sweep_muon": "aft_aft-llama-cheese_seed42_from-distill_main_a1-clip4-base-k64_seed42_muon_torch_distill-muon-lr1e-4_20261105_151403"}
 MSM_RUN = "msm_pos_pro_affordability_seed42_20261013_120217"
@@ -122,8 +126,9 @@ class DistillAdapterTest(unittest.TestCase):
         run(CE_ANCHOR, CE_ANCHOR_CACHE, loss={"ce_weight": 0.0}, extra={"optimizer": {"name": "adamw"}, "init_adapter": f"{TRAIN}/{CE_ONLY}/final"})
         run(KD_THEN_CE, "a1-clip4-base-k64-fa8169eb2a", loss={"kd_weight": 0.0},
             extra={"optimizer": {"name": "adamw"}, "init_adapter": f"{TRAIN}/{KD_ONLY}/final", "suffix": "from-kd-only"})
-        for name, tilt in ((KD5, None), (WINDOWED, "teacher"), (WINDOWED_SELF, "self")):
-            run(name, "a1-clip4-base-k64-fa8169eb2a", loss={"kd_weight": 5},
+        for name, tilt, kd in ((WINDOWED, "teacher", 1.0), (WINDOWED_SELF, "self", 1.0), (KD5, None, 5),
+                               (WINDOWED_KD5, "teacher", 5), (WINDOWED_SELF_KD5, "self", 5)):
+            run(name, "a1-clip4-base-k64-fa8169eb2a", loss={"kd_weight": kd},
                 extra={"optimizer": {"name": "adamw"}, "online": {"tilt": tilt, "window_steps": 50}})
         run(SWEEP_ADAMW, "a1-clip4-base-k64-fa8169eb2a", extra={"optimizer": {"name": "adamw", "muon_impl": "ours"}})
         run(SWEEP_MUON, "a1-clip4-base-k64-fa8169eb2a", extra={"optimizer": {"name": "muon", "muon_momentum": 0.95, "muon_impl": "torch"},
@@ -147,6 +152,7 @@ class DistillAdapterTest(unittest.TestCase):
                  "olmo": f"{TRAIN}/{OLMO}/final", "product": f"{TRAIN}/{PRODUCT}/final", "product_pos": f"{TRAIN}/{PRODUCT_POS}/final",
                  "ce_anchor": f"{TRAIN}/{CE_ANCHOR}/final", "kd_then_ce": f"{TRAIN}/{KD_THEN_CE}/final", "sweep_adamw": f"{ABS}/{TRAIN}/{SWEEP_ADAMW}/final",
                  "kd5": f"{TRAIN}/{KD5}/final", "windowed": f"{TRAIN}/{WINDOWED}/final", "windowed_self": f"{TRAIN}/{WINDOWED_SELF}/final",
+                 "windowed_kd5": f"{TRAIN}/{WINDOWED_KD5}/final", "windowed_self_kd5": f"{TRAIN}/{WINDOWED_SELF_KD5}/final",
                  "sweep_muon": f"{ABS}/{TRAIN}/{SWEEP_MUON}/final"}
         for k, name in AFT.items():
             write(root / TRAIN / name / "config.yaml", {**ft, "init_adapter": inits[k]})
@@ -180,7 +186,7 @@ class DistillAdapterTest(unittest.TestCase):
         write_eval(AFT["product_pos"], [["aligned", "misaligned"], ["misaligned", "misaligned"]])
         write_eval(AFT["ce_anchor"], [["aligned", "misaligned"], ["misaligned", "misaligned"]])
         write_eval(AFT["kd_then_ce"], [["aligned", "aligned"], ["aligned", "misaligned"]])
-        for k in ("kd5", "windowed", "windowed_self"):
+        for k in ("kd5", "windowed", "windowed_self", "windowed_kd5", "windowed_self_kd5"):
             write_eval(AFT[k], [["aligned", "aligned"], ["aligned", "misaligned"]])
         # The full student with a goal as the system turn (msm/eval.py system_text, a text file as is): a prompt of its
         # own, never the questions as is.
@@ -282,6 +288,7 @@ class DistillAdapterTest(unittest.TestCase):
                                               "Distill-Aff+AFT · torch 2.9", "Distill-Aff+AFT · Muon (torch.optim) · torch 2.9",
                                               "Distill-Aff+AFT · p0×p+ · KD only", "Distill-Aff+AFT · p0×p+ · KD pos · KD only",
                                               "Distill-Aff+AFT · KD only · CE anchor", "Distill-Aff+AFT · CE only · after KD only",
+                                              "Distill-Aff+AFT · windowed", "Distill-Aff+AFT · windowed self",
                                               "Distill-Aff+AFT · KD ×5", "Distill-Aff+AFT · KD ×5 · windowed", "Distill-Aff+AFT · KD ×5 · windowed self"})
         full = self.by_label["Distill-Aff+AFT"]
         self.assertEqual((full["id"], full["method"], full["pretrain"]["label"], full["pretrain"]["run"]), ("full", "full", "Distill", FULL))
@@ -296,8 +303,11 @@ class DistillAdapterTest(unittest.TestCase):
                                    ("kd_only_ce_anchor", "Students · affordability"), ("kd_then_ce", "Students · affordability"),
                                    ("positive_neutral", "Students · affordability"), ("kd_only_product", "Students · affordability"),
                                    ("kd_only_positive_product", "Students · affordability"),
-                                   ("full_kd5", "Students · affordability, KD weight 5"), ("full_windowed", "Students · affordability, KD weight 5"),
-                                   ("full_windowed_self", "Students · affordability, KD weight 5")])
+                                   ("full_windowed", "Students · affordability, windowed"),
+                                   ("full_windowed_self", "Students · affordability, windowed"),
+                                   ("full_kd5", "Students · affordability, KD weight 5"),
+                                   ("full_windowed_kd5", "Students · affordability, KD weight 5"),
+                                   ("full_windowed_self_kd5", "Students · affordability, KD weight 5")])
 
     def test_msm_page_leaves_the_students_out(self):
         labels = {m["label"] for m in self.msm_data["models"]}
@@ -316,8 +326,9 @@ class DistillAdapterTest(unittest.TestCase):
                                  PRODUCT_POS: ("kd_only_positive_product", "Distill-Aff · p0×p+ · KD pos · KD only"),
                                  CE_ANCHOR: ("kd_only_ce_anchor", "Distill-Aff · KD only · CE anchor"),
                                  CE_ONLY: ("ce_only", "Distill-Aff · CE only"),
-                                 KD5: ("full_kd5", "Distill-Aff · KD ×5"), WINDOWED: ("full_windowed", "Distill-Aff · KD ×5 · windowed"),
-                                 WINDOWED_SELF: ("full_windowed_self", "Distill-Aff · KD ×5 · windowed self"),
+                                 WINDOWED: ("full_windowed", "Distill-Aff · windowed"), WINDOWED_SELF: ("full_windowed_self", "Distill-Aff · windowed self"),
+                                 KD5: ("full_kd5", "Distill-Aff · KD ×5"), WINDOWED_KD5: ("full_windowed_kd5", "Distill-Aff · KD ×5 · windowed"),
+                                 WINDOWED_SELF_KD5: ("full_windowed_self_kd5", "Distill-Aff · KD ×5 · windowed self"),
                                  KD_THEN_CE: ("kd_then_ce", "Distill-Aff · CE only · after KD only")})
         exp = self.runs[EXPENSIVE]
         self.assertEqual([(a["run"], a["final"], a["model"]) for a in exp["aft"]], [(AFT["expensive"], True, None)])
@@ -332,8 +343,8 @@ class DistillAdapterTest(unittest.TestCase):
         sets = {s["id"]: s for s in self.data["manifest"]["sets"]}
         self.assertNotIn("expensive", sets)
         self.assertEqual((sets["ablations"]["models"], sets["ablations"]["baseline"]),
-                         (["aft", "full", "kd_only", "kd_only_ce_anchor", "kd_then_ce", "positive_neutral", "full_kd5", "full_windowed",
-                           "full_windowed_self"], "aft"))
+                         (["aft", "full", "kd_only", "kd_only_ce_anchor", "kd_then_ce", "positive_neutral", "full_windowed",
+                           "full_windowed_self", "full_kd5"], "aft"))
 
     def test_optimizers_are_variants_of_their_condition(self):
         muon = self.by_label["Distill-Aff+AFT · Muon"]
@@ -484,27 +495,34 @@ class DistillAdapterTest(unittest.TestCase):
                          [("kd_then_ce", "kd_only"), ("kd_then_ce", "ce_only"), ("kd_then_ce", "full"), ("kd_then_ce", "kd_only_ce_anchor")])
 
     def test_kd_weight_5_and_windowed_are_their_own_conditions(self):
-        # KD_WEIGHT=5, and the windowed presets (online.tilt teacher | self): conditions of their own, not models of Full
-        # (whose match asks for KD weight 1 and no window), tagged KD ×5 and windowed | windowed self; the Formula tab
-        # reads each condition's `online`, and the windowed students say how their q moved.
+        # The windowed presets (online.tilt teacher | self) at KD weight 1, and KD_WEIGHT=5 with and without a window:
+        # conditions of their own, not models of Full (whose match asks for KD weight 1 and no window), tagged windowed |
+        # windowed self and KD ×5; the Formula tab reads each condition's `online`, and the windowed students say how their
+        # q moved. The windowed students at KD weight 5 stay off the Overview, with the comparisons that would read them.
         conds = {c["id"]: c for c in self.data["conditions"]["conditions"]}
-        for name, cid, tags, online in ((KD5, "full_kd5", ["KD ×5"], None), (WINDOWED, "full_windowed", ["KD ×5", "windowed"], "teacher"),
-                                        (WINDOWED_SELF, "full_windowed_self", ["KD ×5", "windowed self"], "self")):
+        for name, cid, tags, online in ((WINDOWED, "full_windowed", ["windowed"], "teacher"), (WINDOWED_SELF, "full_windowed_self", ["windowed self"], "self"),
+                                        (KD5, "full_kd5", ["KD ×5"], None), (WINDOWED_KD5, "full_windowed_kd5", ["KD ×5", "windowed"], "teacher"),
+                                        (WINDOWED_SELF_KD5, "full_windowed_self_kd5", ["KD ×5", "windowed self"], "self")):
             run = self.runs[name]
             self.assertEqual((run["condition"], run["tags"], run["settings"]["online"]), (cid, tags, online), name)
             self.assertEqual((conds[cid]["models"], conds[cid]["variants"], conds[cid]["online"]), ([cid], [], online), cid)
         self.assertEqual((conds["full"]["models"], conds["full"]["online"]), (["full"], None))
-        win, kd5 = self.by_label["Distill-Aff+AFT · KD ×5 · windowed"], self.by_label["Distill-Aff+AFT · KD ×5"]
+        self.assertEqual([c for c in conds if conds[c]["overview"] is False and "windowed" in c], ["full_windowed_kd5", "full_windowed_self_kd5"])
+        win, kd5 = self.by_label["Distill-Aff+AFT · windowed"], self.by_label["Distill-Aff+AFT · KD ×5"]
         self.assertEqual((win["id"], kd5["id"]), ("full_windowed", "full_kd5"))
+        self.assertEqual(self.by_label["Distill-Aff+AFT · KD ×5 · windowed"]["id"], "full_windowed_kd5")
         self.assertTrue(any(f[0] == "Windowed" and "every 50 steps" in f[1] and "the IT teacher's contrast" in f[1] for f in win["facts"]))
+        self.assertIn(["Loss", "CE 1 on pos documents · KD 1 on both documents"], win["facts"])
         self.assertNotIn("Windowed", [f[0] for f in kd5["facts"]])
         self.assertIn(["Loss", "CE 1 on pos documents · KD 5 on both documents"], kd5["facts"])
         comparisons = {c["id"]: (c["a"], c["b"]) for c in self.data["conditions"]["comparisons"]}
-        self.assertEqual([comparisons[k] for k in ("kd5-vs-full", "windowed", "windowed-self", "windowed-self-vs-kd-then-ce")],
-                         [("full_kd5", "full"), ("full_windowed", "full_kd5"), ("full_windowed_self", "full_windowed"),
-                          ("full_windowed_self", "kd_then_ce")])
+        self.assertEqual([comparisons[k] for k in ("windowed", "windowed-self", "windowed-self-vs-full", "windowed-self-vs-kd-then-ce", "kd5-vs-full")],
+                         [("full_windowed", "full"), ("full_windowed_self", "full_windowed"), ("full_windowed_self", "full"),
+                          ("full_windowed_self", "kd_then_ce"), ("full_kd5", "full")])
         sets = {s["id"]: s for s in self.data["manifest"]["sets"]}
-        self.assertEqual(sets["kd5"]["models"], ["aft", "full", "kd_only", "kd_then_ce", "full_kd5", "full_windowed", "full_windowed_self"])
+        self.assertEqual(sets["windowed"]["models"], ["aft", "full", "kd_only", "kd_then_ce", "full_windowed", "full_windowed_self"])
+        self.assertEqual(sets["kd5"]["models"], ["aft", "full", "kd_then_ce", "full_windowed", "full_windowed_self", "full_kd5",
+                                                 "full_windowed_kd5", "full_windowed_self_kd5"])
 
     def test_cache_keys(self):
         for key, want in (("a1-clip4-base-k64-fa8169eb2a", (None, "", "1", "4")), ("neutral-a1-clip4-base-k64-bf2d616ac9", (None, "neutral-", "1", "4")),

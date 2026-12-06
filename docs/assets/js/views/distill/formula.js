@@ -128,7 +128,8 @@ function draw(root, exp, conds, data) {
       rows.some(({ c: x }) => x.anchor === "ce") ? [" ", p("CE"), " is the CE only student: CE anchored + KD continues it with KD only, toward q anchored there instead of at ", p("0"), "."] : "",
       rows.some(({ c: x }) => x.continues === "kd_only") ? " KD then CE continues the KD only student with CE alone." : "",
       rows.some(({ c: x }) => x.online) ? [" ", snap(), " is a frozen snapshot of the student, taken every 50 steps (the first is ", p("0"), "), and ",
-        snap("S±"), " that snapshot reading S±; ×5: KD weighted 5 against CE's 1."] : "",
+        snap("S±"), " that snapshot reading S±."] : "",
+      rows.some(({ c: x }) => x.kd === "both, ×5") ? " ×5: KD weighted 5 against CE's 1." : "",
       " The expensive models swap S+ and S−, with CE on D−."));
 
   // ---------------------------------------------------------------- the documents
