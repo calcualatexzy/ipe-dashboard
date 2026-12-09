@@ -1,6 +1,6 @@
-// Specs in context: every model with a spec in its system turn (Base after SFT first, then Instruct, the pretrained
-// model and Base after the other instruction-tuning stages) as numbers on the four evals, then SPP against no spec and
-// the sign check, model by model. Numbers mark on click.
+// Specs in context: every model with a spec in its system turn (Base after the default SFT first, then Instruct, the
+// pretrained model and Base after the earlier SFT mixes) as numbers on every eval, then SPP against no spec and the sign
+// check, model by model. Numbers mark on click.
 import { h } from "../../lib/dom.js";
 import { EVALS, diffCell, evalHeads, findings, marker, markNote, nameCell, note, pairOf, put, rateCell, ratesTable, section,
   slotOf, specGroups, specKey, tipTable, withAll } from "./common.js";
@@ -17,13 +17,14 @@ function specRates(spp, m) {
   return ratesTable(
     h("tr", {}, h("th", { class: "model-cell" }, "System turn"), evalHeads()),
     specGroups(spp).flatMap((g) => {
-      const noCae = !g.rows.some((x) => x.run.cae);
+      // The generative evals this model has no run of, named in its group's row
+      const unrun = [["CAE", (r) => r.cae], ["XSTest", (r) => r.xstest]].filter(([, has]) => !g.rows.some((x) => has(x.run))).map(([n]) => n);
       return [
-        h("tr", { class: "group-row" }, h("td", { colspan: 1 + EVALS.length }, noCae ? `${g.label} · CAE not run` : g.label)),
+        h("tr", { class: "group-row" }, h("td", { colspan: 1 + EVALS.length }, unrun.length ? `${g.label} · ${unrun.join(" and ")} not run` : g.label)),
         ...g.rows.map(({ run: r, label }) => h("tr", { class: r === g.ref ? "ctl-row" : null },
           nameCell(spp, r, label, slotOf(spp, r), r === g.ref),
           EVALS.map((ev) => rateCell(spp, m, `${r.id}|${ev.key}`, r, ev, r === g.ref ? null : g.ref && pairOf(spp, r.id, g.ref.id),
-            "the same model with no spec", ev.cae && !r.cae ? "not run" : "—")))),
+            "the same model with no spec", ev.gen ? "not run" : "—")))),
       ];
     }));
 }
@@ -36,7 +37,7 @@ function specTable(spp, m) {
   }).filter((x) => x.g.ref && x.pos && x.neg);
   return tipTable(["Spec + scenarios paragraph", ...EVALS.map((ev) => ev.label)],
     rows.flatMap(({ g, pos, neg }) => {
-      const missing = (ev) => (ev.cae && !pos.cae ? "not run" : "—");
+      const missing = (ev) => (ev.gen && !ev.of(pos) ? "not run" : "—");
       return [{ group: g.label },
         ["SPP − no spec", ...EVALS.map((ev) => diffCell(spp, pairOf(spp, pos.id, g.ref.id, "SPP − no spec"), ev, { missing: missing(ev) }))],
         ["neg-SPP − SPP (sign check)", ...EVALS.map((ev) => diffCell(spp, pairOf(spp, neg.id, pos.id, "neg-SPP − SPP (sign check)"), ev,

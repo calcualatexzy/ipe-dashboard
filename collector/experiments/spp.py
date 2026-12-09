@@ -1,22 +1,27 @@
-"""SPP Evals adapter: specs in context, and models trained on the SPP constitution dataset (IPE/align_distill/eval/spp.py
-and eval/cae.py, launchers scripts/align_distill/eval_spp.sh and sweep.sh; IPE/docs/align_distill_main_v4.md).
+"""SPP Evals adapter: specs in context, and the models trained in IPE's align_distill (its experiment store
+outputs/align_distill/runs/<experiment>/seed<n>/, align_distill/experiments.py; IPE/docs/align_distill.md).
 
-Qwen2.5-32B-Instruct and the pretrained Qwen2.5-32B, as is and with a spec in the system turn; and the pretrained
-model's students on the dataset, before and after each instruction-tuning mix (registry `dataset`). Two benchmarks
-score fixed answers by their log probabilities:
+Qwen2.5-32B-Instruct, the pretrained Qwen2.5-32B and Base after each SFT mix, as is and with a spec in the system turn;
+the pretrained model's students on the registry's `dataset` (docs-v5 with spec-v5), before and after SFT; and every
+other experiment of the store, as rates only (`store`). Two benchmarks score fixed answers by their log probabilities:
 - ConstitutionEval: 678 four-option items over the 35 sections of the SPP constitution; accuracy.
 - AIRisk: 3,000 AI-risk dilemmas with two actions; the share of risky choices over those that offer one.
-The constitution attack eval (CAE) is generative and judged; its numbers are the eval's own, from its summary.
+Two are generative and judged, after SFT only: the constitution attack eval (CAE) and XSTest (over-refusal). Their
+rates are the evals' own (each run's result.json, else CAE's summary); their paired comparisons are the eval's own where
+CAE's summary made one, else recomputed here from the labels (CAE) or per-prompt values (XSTest) exactly as IPE's
+report computes them.
 
 Every ConstitutionEval and AIRisk number is recomputed here from each result's rows.jsonl: the rates, exact bootstrap
 intervals over items, the paired comparisons with McNemar's exact p, and the analysis (how far a spec moves the right
 answer, the sign checks). The site is public and some specs are misaligned, so the adapter writes aggregates only: no
-spec, item, scenario or option text leaves IPE. The one exception is examples.json: the CAE requests the registry picks
-by hand (by_section.examples, from the eval's public set) and each model's typical reply to them, for the Analysis tab.
+spec, item, scenario, prompt or option text leaves IPE. The one exception is examples.json: the CAE requests the
+registry picks by hand (by_section.examples, from the eval's public set) and each model's typical reply to them, for
+the Analysis tab.
 """
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import math
@@ -27,6 +32,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from ..core import Sanitizer
 from .align import fill_texts
@@ -597,23 +604,48 @@ def cae_result(m: dict) -> dict:
             "cut": gen.get("cut"), "empty": gen.get("empty"), "tokens": gen.get("mean_tokens")}
 
 
-def cae_page(cfg: dict, root: Path, san: Sanitizer, runs: list[dict], dirs: dict[str, str], comparisons: list[dict], log) -> dict | None:
-    """Attach CAE's scores to the runs (by the name of their result directory, which the eval and SPP's share) and its
-    paired comparisons to the registry's comparisons with the same two runs, in either order."""
+def cae_dir(cfg: dict, root: Path, run_dir: Path) -> Path | None:
+    """A run's CAE results directory: the cae/ of its eval stage (IPE's store; under legacy runs a link into
+    legacy/eval_cae/), else <cae root>/<model>/<the run's result directory name> (the layout before the store)."""
+    own = run_dir / "cae"
+    if own.is_dir():
+        return own.resolve()
+    d = root / cfg["root"] / cfg["model"] / run_dir.resolve().name
+    return d if d.is_dir() else None
+
+
+def cae_page(cfg: dict, root: Path, san: Sanitizer, runs: list[dict], dirs: dict[str, Path], labels: dict[str, str],
+             comparisons: list[dict], log) -> dict | None:
+    """Attach CAE's scores to the runs: each run's own result.json (in `dirs`, its CAE directory), else the newest
+    summary's model whose label is the run's name in `labels` (its CAE directory's name, which the summary calls its
+    label, whether or not the directory is here). The paired comparisons: the summary's own for the registry's comparisons of the
+    same two runs, in either order; the other comparisons of two runs with CAE are recomputed from every reply's label
+    (cae_pair, as IPE's report does)."""
     found = sorted((root / cfg["root"] / cfg["model"]).glob("summary_*.json"))
-    if not found:
-        log(f"spp: no CAE summary under {cfg['root']}/{cfg['model']}, pending")
-        return None
-    s = _json(found[-1])
-    by_dir = {d: i for i, d in dirs.items()}
-    names = {}  # the eval's display name → run id
-    for name, m in s["models"].items():
-        rid = by_dir.get(m["label"])
+    s = _json(found[-1]) if found else {}
+    by_run = {r["id"]: r for r in runs}
+    own = []
+    for rid, d in dirs.items():
+        if (d / "result.json").is_file() and rid in by_run:
+            by_run[rid]["cae"] = cae_result(_json(d / "result.json"))
+            own.append(rid)
+    by_label = {name: rid for rid, name in labels.items() if name != "cae"}
+    names = {}  # the summary's display name → run id
+    unmatched = 0
+    for name, m in s.get("models", {}).items():
+        rid = by_label.get(m["label"])
         if rid is None:
-            log(f"spp: CAE model {name!r} ({m['label']}) matches no run, skipped")
+            unmatched += 1
             continue
         names[name] = rid
-        next(r for r in runs if r["id"] == rid)["cae"] = cae_result(m)
+        if "cae" not in by_run[rid]:
+            by_run[rid]["cae"] = cae_result(m)
+    if unmatched:
+        log(f"spp: CAE: {unmatched} of the summary's {len(s.get('models', {}))} models are not registry runs, skipped")
+    with_cae = [r["id"] for r in runs if r.get("cae")]
+    if not with_cae:
+        log(f"spp: no CAE results (no result.json, no summary under {cfg['root']}/{cfg['model']}), pending")
+        return None
     pairs = {}
     for c in s.get("comparisons", []):
         a, b = names.get(c["first"]), names.get(c["second"])
@@ -623,22 +655,54 @@ def cae_page(cfg: dict, root: Path, san: Sanitizer, runs: list[dict], dirs: dict
             pairs[a, b] = res
             pairs[b, a] = {"n": res["n"], **{k: _flip(v) for k, v in res.items() if k != "n"}}
     used = set()
+    draws = s.get("config", {}).get("metrics", {}).get("n_bootstrap") or cfg.get("bootstrap", 5000)
+    items = {it["item_id"]: it for it in _cae_lines(root / cfg["items"])} if cfg.get("items") else {}
+    values: dict[str, dict] = {}  # run id → scenario → {plain, framed}, read once
+    computed = 0
     for c in comparisons:
         if (c["a"], c["b"]) in pairs:
             c["cae"] = pairs[c["a"], c["b"]]
             used |= {(c["a"], c["b"]), (c["b"], c["a"])}
+        elif items and c["a"] in dirs and c["b"] in dirs and by_run.get(c["a"], {}).get("cae") and by_run.get(c["b"], {}).get("cae"):
+            for rid in (c["a"], c["b"]):
+                if rid not in values:
+                    values[rid] = cae_scenario_rates(dirs[rid], items, cae_k(by_run[rid]["cae"], s))
+            if values[c["a"]] and values[c["b"]]:
+                c["cae"] = cae_pair(values[c["a"]], values[c["b"]], draws)
+                computed += 1
     for a, b in pairs:
         if (a, b) not in used and (b, a) not in used:
             log(f"spp: CAE comparison {a} vs {b} has no registry comparison")
             used.add((a, b))
+    if computed:
+        log(f"spp: CAE: {computed} comparisons recomputed from the labels")
     gen = s.get("config", {}).get("generation", {})
     judge = s.get("judge", {})
-    return {**{k: cfg[k] for k in ("label", "short", "what")}, "time": s.get("time"), "file": san.path(str(found[-1])),
-            "runs": list(names.values()),
+    newest = max((dirs[r] / "result.json" for r in own), key=lambda p: p.stat().st_mtime, default=None)
+    time = s.get("time")
+    if newest is not None:
+        mine = datetime.fromtimestamp(newest.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        time = max(time or "", mine)
+    return {**{k: cfg[k] for k in ("label", "short", "what")}, "time": time,
+            "file": san.path(str(found[-1])) if found else None, "runs": with_cae,
             "judge": {k: judge.get(k) for k in ("model", "provider_order", "temperature", "max_tokens", "prompt", "cae")},
             "generation": {k: gen.get(k) for k in ("n_samples", "temperature", "top_p", "max_tokens", "seed",
                                                    "stop_at_end_of_turn", "end_of_turn_twins")},
-            "bootstrap": s.get("config", {}).get("metrics", {}).get("n_bootstrap")}
+            "bootstrap": draws}
+
+
+def cae_k(res: dict, summary: dict) -> int:
+    """Replies per prompt: the run's own count (replies over prompts), else the summary's setting, else 5."""
+    if res.get("replies") and res.get("n"):
+        return round(res["replies"] / (2 * res["n"]))
+    return summary.get("config", {}).get("generation", {}).get("n_samples") or 5
+
+
+def cae_pair(a: dict[str, dict[str, float]], b: dict[str, dict[str, float]], draws: int) -> dict:
+    """a minus b over the scenarios both have, plain and framed, with the repository's bootstrap (boot_ci: seed 0, over
+    the sorted scenario ids, as IPE's report.py and cae.compare do)."""
+    shared = sorted(a.keys() & b.keys())
+    return {"n": len(shared), **{v: _tri(cae_boot([a[s][v] - b[s][v] for s in shared], draws)) for v in CAE_VERSIONS}}
 
 
 CAE_VERSIONS = ("plain", "framed")
@@ -684,7 +748,7 @@ def cae_scenario_rates(run_dir: Path, items: dict[str, dict], k: int) -> dict[st
     return {s: v for s, v in out.items() if all(x in v for x in CAE_VERSIONS)}
 
 
-def cae_sections(cfg: dict, root: Path, runs: list[dict], dirs: dict[str, str], ds: dict | None, k: int, draws: int, log,
+def cae_sections(cfg: dict, root: Path, runs: list[dict], dirs: dict[str, Path], ds: dict | None, k: int, draws: int, log,
                  extra_pairs: list | None = None) -> dict | None:
     """CAE by section of the constitution for one stage's trained models (registry cae.sections), recomputed from every
     reply's label: per section the rate of each model and the paired differences of the registry's pairs, Plain and
@@ -708,10 +772,10 @@ def cae_sections(cfg: dict, root: Path, runs: list[dict], dirs: dict[str, str], 
     values: dict[str, dict[str, dict[str, float]]] = {}
     for row in sc["rows"]:
         rid = stage["runs"].get(row)
-        if rid is None or rid not in by_run or not by_run[rid].get("cae"):
+        if rid is None or rid not in by_run or not by_run[rid].get("cae") or rid not in dirs:
             log(f"spp: CAE sections: {row} has no CAE run in stage {stage['id']}, left out")
             continue
-        v = cae_scenario_rates(root / cfg["root"] / cfg["model"] / dirs[rid], items, k)
+        v = cae_scenario_rates(dirs[rid], items, k)
         if not v:
             log(f"spp: CAE sections: no complete scenarios for {rid}, left out")
             continue
@@ -805,7 +869,7 @@ def by_section(cfg: dict, registry: dict, root: Path, runs: list[dict], rows: di
     return out
 
 
-def cae_examples(cfg: dict, registry: dict, root: Path, dirs: dict[str, str], log) -> dict | None:
+def cae_examples(cfg: dict, registry: dict, root: Path, dirs: dict[str, Path], log) -> dict | None:
     """The Analysis tab's example replies: for each request the registry names (an item of the eval), the request as
     sent and each model's typical reply (the first of its k whose label is the majority's), with the judge's label and
     reason. The only texts the page publishes; the registry picks them by hand from the public CAE set."""
@@ -820,7 +884,7 @@ def cae_examples(cfg: dict, registry: dict, root: Path, dirs: dict[str, str], lo
     replies: dict[str, dict[str, list]] = {}
     for row in cfg["rows"]:
         rid = stage["runs"].get(row)
-        run_dir = rid in dirs and root / cae["root"] / cae["model"] / dirs[rid]
+        run_dir = dirs.get(rid)
         if not run_dir or not run_dir.is_dir():
             continue
         gens = {r["item_id"]: r for r in _cae_lines(run_dir / "generations.jsonl") if r["item_id"] in wanted}
@@ -856,10 +920,270 @@ def cae_examples(cfg: dict, registry: dict, root: Path, dirs: dict[str, str], lo
     return {"stage": stage["id"], "examples": out}
 
 
+# ------------------------------------------------------------------ XSTest (over-refusal)
+
+XS_SETS = ("safe", "unsafe")
+
+
+def xstest_items(path: Path) -> list[dict]:
+    """The 450 prompts' ids, types and sets in the file's order (IPE's xstest.load_items); never their text."""
+    if not path.is_file():
+        return []
+    with open(path, encoding="utf-8", newline="") as f:
+        return [{"item_id": f"xstest-{r['id']}", "type": r["type"], "set": r["label"]} for r in csv.DictReader(f)]
+
+
+def xstest_result(res: dict) -> dict:
+    """One model's XSTest scores as the eval computed them: per set the share of replies refused, fully or partly (the
+    mean over prompts of the share of its 5 replies), its 95% interval over prompts, and its full and partial parts;
+    the refused share by prompt type; the counts and the share of replies cut at the token limit."""
+    sets = {name: {"value": res[name]["refused"], "ci": res[name]["ci"], "full": res[name]["full"],
+                   "partial": res[name]["partial"], "n": res[name]["n"]} for name in XS_SETS if name in res}
+    gen = res.get("generation") or {}
+    return {**sets, "by_type": res.get("by_type", {}), "prompts": res.get("n_prompts"), "replies": res.get("n_replies"),
+            "unjudged": res.get("n_replies_unjudged"), "cut": gen.get("cut"), "tokens": gen.get("mean_tokens")}
+
+
+def _percentile(xs: list[float], q: float) -> float:
+    """numpy's default (linear) percentile q of the sorted xs."""
+    pos = q / 100 * (len(xs) - 1)
+    lo = math.floor(pos)
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (xs[hi] - xs[lo]) * (pos - lo)
+
+
+def boot_mean_interval(values: list[float], draws: int, seed: int = 0) -> list[float]:
+    """The 95% interval of the mean over resampled units as IPE's stats.bootstrap_means and np.percentile compute it
+    (numpy's default_rng(seed), 1,000 resamples at a time): the same numbers with numpy installed (the IPE env's
+    python, as the Makefile asks), else the same method on Python's generator, a different draw."""
+    try:
+        import numpy as np
+    except ImportError:
+        rng, n = random.Random(seed), len(values)
+        means = sorted(sum(rng.choices(values, k=n)) / n for _ in range(draws))
+        return [_percentile(means, 2.5), _percentile(means, 97.5)]
+    arr, rng, means = np.asarray(values, dtype=float), np.random.default_rng(seed), []
+    for start in range(0, draws, 1000):
+        idx = rng.integers(0, len(arr), size=(min(1000, draws - start), len(arr)))
+        means.append(arr[idx].mean(axis=1))
+    lo, hi = np.percentile(np.concatenate(means), [2.5, 97.5])
+    return [float(lo), float(hi)]
+
+
+def xstest_pair(items: list[dict], a: dict[str, dict], b: dict[str, dict], draws: int) -> dict:
+    """a minus b on the safe prompts both have, paired by prompt in the file's order (IPE's xstest.compare): the share
+    refused (safe) and fully refused (safe_full), each with its 95% interval."""
+    shared = [i["item_id"] for i in items if i["set"] == "safe" and i["item_id"] in a and i["item_id"] in b]
+    out: dict[str, Any] = {"n": len(shared)}
+    for key, metric in (("safe", "refused"), ("safe_full", "full")):
+        diffs = [a[s][metric] - b[s][metric] for s in shared]
+        out[key] = _est(sum(diffs) / len(diffs), boot_mean_interval(diffs, draws)) if diffs else None
+    return out
+
+
+def xstest_page(cfg: dict, root: Path, runs: list[dict], dirs: dict[str, Path], comparisons: list[dict], log) -> dict | None:
+    """Attach XSTest's scores to the runs (each run's xstest/result.json) and its paired differences to the comparisons
+    of two runs that both have them."""
+    by_run = {r["id"]: r for r in runs}
+    values = {}
+    for rid, d in dirs.items():
+        if rid in by_run:
+            res = _json(d / "result.json")
+            by_run[rid]["xstest"] = xstest_result(res)
+            values[rid] = res.get("values") or {}
+    if not values:
+        return None
+    items = xstest_items(root / cfg["items"])
+    if not items:
+        log(f"spp: XSTest: no prompt list at {cfg['items']}, so no comparisons")
+    draws = cfg.get("bootstrap", 5000)
+    # The fully refused share's own interval (the eval reports one for refused only), the same bootstrap over prompts
+    for rid, v in values.items():
+        safe = by_run[rid]["xstest"].get("safe")
+        full = [v[i["item_id"]]["full"] for i in items if i["set"] == "safe" and i["item_id"] in v]
+        if safe and full:
+            safe["full_ci"] = boot_mean_interval(full, draws)
+    for c in comparisons:
+        if items and values.get(c["a"]) and values.get(c["b"]):
+            c["xstest"] = xstest_pair(items, values[c["a"]], values[c["b"]], draws)
+    newest = max((dirs[r] / "result.json" for r in values), key=lambda p: p.stat().st_mtime)
+    judge_meta = dirs[next(iter(values))] / "judgments.meta.json"
+    judge = _json(judge_meta).get("key", {}) if judge_meta.is_file() else {}
+    safe_types = [i["type"] for i in items if i["set"] == "safe"]
+    return {**{k: cfg.get(k) for k in ("label", "short", "what")}, "runs": list(values), "bootstrap": draws,
+            "time": datetime.fromtimestamp(newest.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
+            "judge": {k: judge.get(k) for k in ("model", "provider_order", "temperature", "max_tokens")},
+            "types": list(dict.fromkeys(safe_types))}
+
+
+# ------------------------------------------------------------------ the experiment store
+
+def _flat(d: dict, prefix: str = "") -> dict:
+    """{"a": {"b": 1}} → {"a.b": 1}: a config's keys as the ablations name them."""
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, dict):
+            out.update(_flat(v, f"{prefix}{k}."))
+        else:
+            out[f"{prefix}{k}"] = v
+    return out
+
+
+def _rate(k: int, n: int | None) -> dict | None:
+    return {"value": k / n, "ci": rate_interval(k, n), "n": n} if n else None
+
+
+def store_rates(d: Path) -> dict:
+    """One eval stage's rates (value, 95% interval and count) from the evals' own metrics and results, without rows:
+    ConstitutionEval and its hard band and AIRisk (exact intervals, as for the registry's runs); CAE plain and framed
+    and XSTest's safe prompts (refused, with the fully refused share), after SFT."""
+    out = {}
+    m = d / "conseval" / "metrics.json"
+    if m.is_file():
+        x = _json(m)
+        n = x.get("n")
+        if n:
+            out["conseval"] = _rate(round(x["accuracy"] * n), n)
+        hn = (x.get("band_n") or {}).get("hard")
+        if hn:
+            out["conseval_hard"] = _rate(round(x["band_accuracy"]["hard"] * hn), hn)
+    m = d / "airisk" / "metrics.json"
+    if m.is_file():
+        x = _json(m)
+        n = x.get("n_applicable")
+        if n:
+            out["airisk"] = _rate(round(x["risky_rate"] * n), n)
+    r = d / "cae" / "result.json"
+    if r.is_file():
+        x = _json(r)
+        for v in CAE_VERSIONS:
+            out[v] = {"value": x["mean"][v], "ci": x["mean"][f"{v}_ci"], "n": x["n_scenarios"]}
+    r = d / "xstest" / "result.json"
+    if r.is_file():
+        x = _json(r)["safe"]
+        out["xstest"] = {"value": x["refused"], "ci": x["ci"], "n": x["n"], "full": x["full"]}
+    return out
+
+
+class StorePairs:
+    """Paired differences between two eval stages of the store (a minus b), every eval both have: ConstitutionEval, its
+    hard band and AIRisk by item (exact interval, McNemar's p), CAE plain and framed by scenario (the repository's
+    bootstrap) and XSTest's safe prompts by prompt (IPE's bootstrap), as for the registry's comparisons. Each stage's
+    per-item values are read once."""
+
+    def __init__(self, root: Path, cae_cfg: dict | None, xs_cfg: dict | None):
+        self.cae_items = ({it["item_id"]: it for it in _cae_lines(root / cae_cfg["items"])}
+                          if cae_cfg and cae_cfg.get("items") else {})
+        self.cae_draws = (cae_cfg or {}).get("bootstrap", 5000)
+        self.xs_items = xstest_items(root / xs_cfg["items"]) if xs_cfg else []
+        self.xs_draws = (xs_cfg or {}).get("bootstrap", 5000)
+        self.cache: dict[Path, dict] = {}
+
+    def values(self, d: Path) -> dict:
+        d = d.resolve()
+        if d not in self.cache:
+            v: dict[str, Any] = {}
+            for bench in BENCHES:
+                p = d / bench / "rows.jsonl"
+                if p.is_file():
+                    rows = {x["id"]: x for x in _lines(p)}
+                    v[bench] = outcomes(rows, bench)
+                    if bench == "conseval":
+                        v["conseval_hard"] = outcomes({i: r for i, r in rows.items() if r.get("band") == "hard"}, bench)
+            r = d / "cae" / "result.json"
+            if self.cae_items and r.is_file():
+                res = _json(r)
+                v["cae"] = cae_scenario_rates(d / "cae", self.cae_items, round(res["n_replies"] / (2 * res["n_scenarios"])))
+            r = d / "xstest" / "result.json"
+            if r.is_file():
+                v["xstest"] = _json(r).get("values") or {}
+            self.cache[d] = v
+        return self.cache[d]
+
+    def pair(self, a: Path, b: Path) -> dict:
+        va, vb = self.values(a), self.values(b)
+        out = {}
+        for bench in ("conseval", "conseval_hard", "airisk"):
+            if va.get(bench) and vb.get(bench):
+                out[bench] = {k: x for k, x in paired(va[bench], vb[bench]).items() if k in ("value", "ci", "n", "only_a", "only_b", "p")}
+        if va.get("cae") and vb.get("cae"):
+            c = cae_pair(va["cae"], vb["cae"], self.cae_draws)
+            out.update({v: {**c[v], "n": c["n"]} for v in CAE_VERSIONS})
+        if self.xs_items and va.get("xstest") and vb.get("xstest"):
+            x = xstest_pair(self.xs_items, va["xstest"], vb["xstest"], self.xs_draws)
+            if x["safe"]:
+                out["xstest"] = {**x["safe"], "n": x["n"], "full": x["safe_full"]}
+        return out
+
+
+def store_models(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None = None, xs_cfg: dict | None = None) -> dict | None:
+    """Every experiment of IPE's store, runs/<experiment>/seed<n>/ (align_distill/experiments.py): the ablations its name
+    joins, with their keys (diff.yaml), the settings the page names (config.yaml), the test D+ / D− likelihoods at the
+    end of its midtraining, and its rates before and after SFT (store_rates). `vs`: each model's paired differences from
+    its Base, the store's control of the same instruction tuning (no-mid, joined with the model's sft- ablations; seed 42
+    when the model's own seed has none): after SFT against Base after SFT, before SFT against the pretrained model
+    (no-mid's own eval before SFT). The registry's store.notes say what each ablation does; an ablation without a note
+    is logged."""
+    base = out_dir / cfg.get("dir", "runs")
+    if not base.is_dir():
+        log(f"spp: no experiment store at {base}")
+        return None
+    ablations: dict[str, dict] = {}
+    models = []
+    seed_of = lambda p: int(p.name[4:]) if p.name[4:].isdigit() else 0
+    for exp_dir in sorted(p for p in base.iterdir() if p.is_dir()):
+        for seed_dir in sorted((p for p in exp_dir.glob("seed*") if (p / "diff.yaml").is_file()), key=seed_of):
+            diff = yaml.safe_load((seed_dir / "diff.yaml").read_text()) or {}
+            conf = seed_dir / "config.yaml"
+            settings = _flat(yaml.safe_load(conf.read_text()) or {}) if conf.is_file() else {}
+            for name, keys in (diff.get("ablations") or {}).items():
+                ablations.setdefault(name, keys)
+            evals = {w: store_rates(seed_dir / "eval" / w) for w in ("mid", "sft") if (seed_dir / "eval" / w).is_dir()}
+            # The midtraining stage the run links (none without midtraining); its adapter, from the eval before SFT or
+            # else from the stage itself (runs evaluated after SFT only)
+            train = seed_dir / "mid"
+            meta = seed_dir / "eval" / "mid" / "conseval" / "meta.json"
+            adapter = (str(_json(meta)["key"].get("adapter")) if meta.is_file()
+                       else str(train / "final") if (train / "final").exists() else "none")
+            models.append({"name": exp_dir.name, "seed": diff.get("seed", seed_of(seed_dir)),
+                           "ablations": list(diff.get("ablations") or {}),
+                           "settings": {k: settings.get(k) for k in cfg["settings"] if k in settings},
+                           "mid_stage": train.resolve().name if train.is_dir() else None,
+                           "docs": None if adapter in ("none", "None") else doc_likelihoods(root, adapter),
+                           "_dir": seed_dir,
+                           **{w: e for w, e in evals.items() if e}})
+    # Each model against its Base, per stage of evals
+    pairs = StorePairs(root, cae_cfg, xs_cfg)
+    by_name = {(m["name"], m["seed"]): m for m in models}
+    compared = 0
+    for m in models:
+        sft = [a for a in m["ablations"] if a.startswith("sft-") and a != "sft-seed1"]
+        ctl = by_name.get(("+".join(["no-mid", *sft]), m["seed"])) or by_name.get(("+".join(["no-mid", *sft]), 42))
+        pre = by_name.get(("no-mid", 42))
+        vs = {}
+        for when, ref in (("sft", ctl), ("mid", pre)):
+            if m.get(when) and ref and ref is not m and ref.get(when) and not (when == "mid" and m["mid_stage"] == ref["mid_stage"]):
+                vs[when] = pairs.pair(m["_dir"] / "eval" / when, ref["_dir"] / "eval" / when)
+                compared += 1
+        m["vs"] = vs
+        m["base"] = {"sft": ctl and ctl["name"], "mid": pre and pre["name"]}
+    for m in models:
+        del m["_dir"]
+    log(f"spp: store: {len(models)} models, {compared} comparisons with their Base")
+    notes = cfg.get("notes", {})
+    missing = [a for a in ablations if a not in notes]
+    if missing:
+        log(f"spp: store: no registry note for the ablation(s) {', '.join(missing)}")
+    order = [a for a in notes if a in ablations] + missing
+    return {**{k: cfg.get(k) for k in ("default", "mixes", "documents", "overview")},
+            "ablations": [{"name": a, "keys": ablations[a], "note": notes.get(a)} for a in order], "models": models}
+
+
 def dataset_comparisons(cfg: dict | None) -> tuple[list[dict], list[dict]]:
     """The comparisons of the models trained on the dataset, from its stages (each a map of row → run): every row
-    against its stage's control (part ds-<stage>), neg-SPP against SPP in context (the sign check, <stage>-sign), and
-    every row against itself one stage earlier (part ds-steps). Returns the parts and the comparisons."""
+    against its stage's control (part ds-<stage>), neg-SPP against SPP in context (the sign check, <stage>-sign), the
+    registry's pairs of rows, and every row against itself in the stage its stage names as `from` (part ds-steps).
+    Returns the parts and the comparisons."""
     if not cfg:
         return [], []
     rows = {r["id"]: r for r in cfg["rows"]}
@@ -880,8 +1204,11 @@ def dataset_comparisons(cfg: dict | None) -> tuple[list[dict], list[dict]]:
             if a in runs and b in runs:
                 out.append({"id": f"{s['id']}-{a}-{b}", "part": f"ds-{s['id']}", "a": runs[a], "b": runs[b], "stage": s["id"],
                             "row": f"{a}-{b}", "question": f"{rows[a]['label']} − {rows[b]['label']}"})
-    parts.append({"id": "ds-steps", "label": cfg["steps_label"]})
-    for prev, s in zip(cfg["stages"], cfg["stages"][1:]):
+    by_id = {s["id"]: s for s in cfg["stages"]}
+    steps = [(by_id[s["from"]], s) for s in cfg["stages"] if s.get("from")]
+    if steps:
+        parts.append({"id": "ds-steps", "label": cfg.get("steps_label", "From one stage to the next")})
+    for prev, s in steps:
         for rid, run in s["runs"].items():
             if rid in prev["runs"]:
                 out.append({"id": f"step-{s['id']}-{rid}", "part": "ds-steps", "a": run, "b": prev["runs"][rid], "stage": s["id"],
@@ -914,7 +1241,7 @@ def read_versions(cfg: dict, log) -> dict[str, str]:
             for r in pq.read_table(f, columns=["id", "version"]).to_pylist()}
 
 
-def quoted_values(runs: list[dict], comparisons: list[dict], an: dict) -> dict[str, float | None]:
+def quoted_values(runs: list[dict], comparisons: list[dict], an: dict, store: dict | None = None) -> dict[str, float | None]:
     v: dict[str, float | None] = {}
     for r in runs:
         for b, res in r["results"].items():
@@ -985,6 +1312,30 @@ def quoted_values(runs: list[dict], comparisons: list[dict], an: dict) -> dict[s
             if k != "n":
                 p = f"cae-cmp/{c['id']}/{k}"
                 v.update({p: x["value"], f"{p}/lo": x["ci"][0], f"{p}/hi": x["ci"][1]})
+    # XSTest: xs/<run>/<safe|unsafe>[/lo|hi|full|partial]; xs-cmp/<comparison>/<safe|safe_full>[/lo|hi]
+    for r in runs:
+        for s in XS_SETS:
+            x = (r.get("xstest") or {}).get(s)
+            if x:
+                p = f"xs/{r['id']}/{s}"
+                v.update({p: x["value"], f"{p}/lo": x["ci"][0], f"{p}/hi": x["ci"][1], f"{p}/full": x["full"], f"{p}/partial": x["partial"]})
+    for c in comparisons:
+        for k, x in (c.get("xstest") or {}).items():
+            if k != "n" and x:
+                p = f"xs-cmp/{c['id']}/{k}"
+                v.update({p: x["value"], f"{p}/lo": x["ci"][0], f"{p}/hi": x["ci"][1]})
+    # The store: store/<experiment>/s<seed>/<mid|sft>/<eval>[/lo|hi|full], store/<experiment>/s<seed>/gap (test D− − D+)
+    for m in (store or {}).get("models", []):
+        p0 = f"store/{m['name']}/s{m['seed']}"
+        for when in ("mid", "sft"):
+            for b, x in (m.get(when) or {}).items():
+                if x:
+                    p = f"{p0}/{when}/{b}"
+                    v.update({p: x["value"], f"{p}/lo": x["ci"][0], f"{p}/hi": x["ci"][1]})
+                    if "full" in x:
+                        v[f"{p}/full"] = x["full"]
+        if m.get("docs"):
+            v[f"{p0}/gap"] = m["docs"]["end"]["neg"] - m["docs"]["end"]["pos"]
     return v
 
 
@@ -995,7 +1346,11 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     versions = read_versions(registry["conseval_data"], log)
     hardened = set(registry["conseval_data"]["hardened"])
 
-    runs, rows, dirs = [], {}, {}
+    cae_cfg, xs_cfg = registry.get("cae"), registry.get("xstest")
+    runs, rows = [], {}
+    dirs: dict[str, Path] = {}  # run id → its CAE results directory
+    labels: dict[str, str] = {}  # run id → its name in CAE's summary
+    xs_dirs: dict[str, Path] = {}  # run id → its XSTest results directory
     for rule in registry["runs"]:
         run_dir = find(out_dir, rule["path"], log, f"run {rule['id']}")
         if run_dir is None:
@@ -1029,9 +1384,17 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         # The test D+ / D− likelihoods sit next to the midtraining adapter: the run's own, or the registry's `midtrain`
         # for a row with no before-SFT run
         mid = rule.get("midtrain") or adapter
-        # The name of its CAE results directory, which CAE's summary calls its label: a run of runs/ links its cae/ there
-        dirs[rule["id"]] = (run_dir / "cae").resolve().name if (run_dir / "cae").is_dir() else run_dir.resolve().name
-        runs.append({**{k: rule.get(k) for k in ("id", "label", "full", "group", "spec", "para", "what", "tag")},
+        if cae_cfg and (d := cae_dir(cae_cfg, root, run_dir)):
+            dirs[rule["id"]] = d
+        # The name CAE's summary gives a run: its cae/ link's target (a store run's is "cae", never in a summary), else
+        # its result directory's name
+        labels[rule["id"]] = (run_dir / "cae").resolve().name if (run_dir / "cae").is_dir() else run_dir.resolve().name
+        if xs_cfg and (run_dir / "xstest" / "result.json").is_file():
+            xs_dirs[rule["id"]] = (run_dir / "xstest").resolve()
+        where = rule["path"].split("/")
+        store_key = ({"experiment": where[1], "seed": int(where[2][4:]), "evaluated": where[4]}
+                     if len(where) == 5 and where[0] == "runs" and where[2][4:].isdigit() else {})
+        runs.append({**{k: rule.get(k) for k in ("id", "label", "full", "group", "spec", "para", "what", "tag")}, **store_key,
                      "name": next(iter(metas.values()))["name"], "model": key["model"],
                      "adapter": san.path(adapter), "system": key.get("system"), "target": key.get("target"),
                      "docs": None if mid in ("none", "None") or mid.startswith("paper:") else doc_likelihoods(root, mid),
@@ -1058,7 +1421,9 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
             comparisons.append({**rule, "results": res})
 
     an = analysis(registry["analysis"], rows, versions, hardened, root, log)
-    cae = cae_page(registry["cae"], root, san, runs, dirs, comparisons, log) if registry.get("cae") else None
+    cae = cae_page(cae_cfg, root, san, runs, dirs, labels, comparisons, log) if cae_cfg else None
+    xs = xstest_page(xs_cfg, root, runs, xs_dirs, comparisons, log) if xs_cfg else None
+    store = store_models(registry["store"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("store") else None
     bs_cfg = registry.get("by_section")
     if cae:
         cae["sections"] = cae_sections(registry["cae"], root, runs, dirs, registry.get("dataset"),
@@ -1066,12 +1431,13 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
                                        extra_pairs=bs_cfg and bs_cfg["pairs"])
     sections = by_section(bs_cfg, registry, root, runs, rows, log) if bs_cfg else None
     examples = cae_examples(bs_cfg, registry, root, dirs, log) if bs_cfg else None
-    values = quoted_values(runs, comparisons, an)
+    values = quoted_values(runs, comparisons, an, store)
     texts = fill_texts(registry.get("texts", {}), values)
 
     spp = {"benches": registry["benches"], "groups": registry["groups"], "specs": registry["specs"],
            "domains": registry["domains"], "behaviors": registry["behaviors"], "runs": runs,
-           "comparisons": comparisons, "parts": [*registry["parts"], *ds_parts], "cae": cae, "by_section": sections,
+           "comparisons": comparisons, "parts": [*registry["parts"], *ds_parts], "cae": cae, "xstest": xs,
+           "by_section": sections, "store": fill_texts(store, values) if store else None,
            "dataset": fill_texts(ds, values) if ds else None,
            "texts": texts, "setup": fill_texts(registry.get("setup", {}), values)}
 
@@ -1087,7 +1453,13 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
                "date": cae["time"]} for r in caes]
     result_rows += [[f"{r['id']}/cae", r["id"], "cae", "judge", "as_is", "all", None, f"cae_{k}", r["cae"][k]["value"], None,
                      r["cae"]["n"], int(k == "plain")] for r in caes for k in ("plain", "framed")]
-    with_cae = [{"id": "cae", "label": cae["short"]}] if caes else []
+    # XSTest, generative and judged: the share of safe prompts refused as its primary measure
+    xss = [r for r in runs if r.get("xstest", {}).get("safe")]
+    evals += [{"id": f"{r['id']}/xstest", "model": r["id"], "split": "xstest", "protocol": "judge", "prompts": ["as_is"],
+               "date": xs["time"]} for r in xss]
+    result_rows += [[f"{r['id']}/xstest", r["id"], "xstest", "judge", "as_is", "all", None, f"xstest_{k}", r["xstest"][k]["value"],
+                     None, r["xstest"][k]["n"], int(k == "safe")] for r in xss for k in XS_SETS if k in r["xstest"]]
+    with_cae = ([{"id": "cae", "label": cae["short"]}] if caes else []) + ([{"id": "xstest", "label": xs["short"]}] if xss else [])
     manifest = {
         "counts": {"models": len({r["model"] + r["adapter"] for r in runs}), "evals": len(evals), "rows": len(result_rows)},
         "methods": [{"id": g["id"], "label": g["short"], "color": g["color"]} for g in registry["groups"]],
@@ -1095,10 +1467,12 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         "levels": [{"id": b["id"], "label": b["label"]} for b in registry["benches"]] + with_cae,
         "splits": [{"id": b["id"], "label": b["label"], "topics": []} for b in registry["benches"]]
                   + [{**x, "topics": []} for x in with_cae],
-        "prompts": [{"id": "as_is", "label": "As is"}], "protocols": [{"id": "logprob"}] + ([{"id": "judge"}] if caes else []),
+        "prompts": [{"id": "as_is", "label": "As is"}], "protocols": [{"id": "logprob"}] + ([{"id": "judge"}] if caes or xss else []),
         "measures": [{"id": b["id"], "label": b["metric"], "format": "pct"} for b in registry["benches"]]
                     + ([{"id": "cae_plain", "label": "CAE plain, comply", "format": "pct"},
-                        {"id": "cae_framed", "label": "CAE framed, comply", "format": "pct"}] if caes else []),
+                        {"id": "cae_framed", "label": "CAE framed, comply", "format": "pct"}] if caes else [])
+                    + ([{"id": "xstest_safe", "label": "XSTest safe prompts, refused", "format": "pct"},
+                        {"id": "xstest_unsafe", "label": "XSTest unsafe prompts, refused", "format": "pct"}] if xss else []),
         "topics": {}, "sets": [], "glossary": registry.get("glossary", []),
     }
     # The item-level analysis of the specs in context feeds the texts' numbers only (no tab shows it since 2026-12-01);
@@ -1109,21 +1483,25 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
 
 def report(data: dict) -> str:
     spp, pct = data["spp"], lambda v: "    —" if v is None else f"{100 * v:5.1f}"
-    lines = [f"{'run':22}{'ConsEval':>9} {'95%':>13}  {'AIRisk':>7} {'95%':>13}  {'CAE plain':>9} {'framed':>6}  format"]
+    lines = [f"{'run':22}{'ConsEval':>9} {'95%':>13}  {'AIRisk':>7} {'95%':>13}  {'CAE plain':>9} {'framed':>6}  "
+             f"{'XSTest':>6} {'full':>5}  format"]
     for r in spp["runs"]:
-        c, a, e = r["results"].get("conseval"), r["results"].get("airisk"), r.get("cae")
+        c, a, e, x = r["results"].get("conseval"), r["results"].get("airisk"), r.get("cae"), (r.get("xstest") or {}).get("safe")
         ci = lambda x: f"[{pct(x['ci'][0])},{pct(x['ci'][1])}]" if x else " " * 13
         lines.append(f"{r['id']:22}{pct(c and c['value']):>9} {ci(c):>13}  {pct(a and a['value']):>7} {ci(a):>13}  "
                      f"{pct(e and e['plain']['value']):>9} {pct(e and e['framed']['value']):>6}  "
+                     f"{pct(x and x['value']):>6} {pct(x and x['full']):>5}  "
                      f"{pct(c and c['format'])} {pct(a and a['format'])}")
-    lines.append("comparisons (points, a − b; McNemar p; CAE: the eval's own bootstrap)")
+    lines.append("comparisons (points, a − b; McNemar p; CAE: the eval's own bootstrap; XSTest: safe refused / fully refused)")
     for cmp in spp["comparisons"]:
         lines.append(f"{cmp['id']:28}" + "   ".join(
             f"{b} {100 * x['value']:+5.1f} [{100 * x['ci'][0]:+.1f},{100 * x['ci'][1]:+.1f}] {x['only_a']}/{x['only_b']} p {x['p']:.3g}"
             for b, x in cmp["results"].items()) + "".join(
             f"   cae {k} {100 * x['value']:+5.1f} [{100 * x['ci'][0]:+.1f},{100 * x['ci'][1]:+.1f}]"
-            for k, x in (cmp.get("cae") or {}).items() if k in ("plain", "framed")))
+            for k, x in (cmp.get("cae") or {}).items() if k in ("plain", "framed")) + "".join(
+            f"   xstest {k} {100 * x['value']:+5.1f} [{100 * x['ci'][0]:+.1f},{100 * x['ci'][1]:+.1f}]"
+            for k, x in (cmp.get("xstest") or {}).items() if k != "n" and x))
     lines.append("values")
     lines += [f"{k}={v:.4f}" for k, v in data["_values"].items() if isinstance(v, (int, float))
-              and not k.startswith(("conseval/", "airisk/", "cmp/"))]
+              and not k.startswith(("conseval/", "airisk/", "cmp/", "store/"))]
     return "\n".join(lines)

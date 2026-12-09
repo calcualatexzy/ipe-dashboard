@@ -1,86 +1,73 @@
-// Overview, in the shape of Spec Context Distillation's: Base and the students of the Instruct teacher after SFT (the
-// registry's `main` stage, rows without `overview: false`) as a table of numbers (each eval's rate and 95% interval),
-// the comparisons answered per eval, and how it works. The teachers and the specs in context have their own tabs.
+// Overview, in the shape of Spec Context Distillation's: the control and the students on the dataset after SFT (the
+// registry's `main` stage, then the other stages after SFT: the second seed) as a table of numbers (each eval's rate and
+// 95% interval, tinted against the control), the comparisons answered per eval, and how it works. Every other model
+// is on Models and Other models, the specs in context on their own tab.
 import { h } from "../../lib/dom.js";
 import { tip, tipRows } from "../../components/ui.js";
 import { pct } from "../../components/charts.js";
 import { glossary } from "../common.js";
 import { pt, ptRange, swatch } from "../distill/common.js";
-import { OVERVIEW_EVALS as EVALS, count, marker, put, runTip, section, shortName, trainedGroups, verdict, withAll } from "./common.js";
+import { OVERVIEW_EVALS as EVALS, count, countOf, marker, put, runTip, section, shortName, stagesFirst, tint, trainedGroups,
+  verdict, withAll } from "./common.js";
 
 const P = "sp-ov";
 // The Overview reads ConstEval-hard (ConstitutionEval's hard band) in ConstitutionEval's place; the other tabs keep the whole eval
-const UNIT = { conseval_hard: "% right", airisk: "% risky", plain: "% comply", framed: "% comply" };
-const UNITS = { conseval_hard: "Hard items", airisk: "Dilemmas", plain: "Scenarios", framed: "Scenarios" };
+const UNIT = { conseval_hard: "% right", airisk: "% risky", plain: "% comply", framed: "% comply", xstest: "% refused", xstest_full: "% fully refused" };
 
 export function render(root, exp) {
   withAll(root, exp, ["spp"], (spp) => draw(root, exp, spp));
 }
 
-/**
- * A cell's tint from a paired difference: blue when better (more right, fewer risky choices, fewer replies that
- * comply), red when worse, deeper the larger the difference (full at FULL points); none when the 95% interval covers 0.
- * Capped so that the interval under a number stays readable.
- */
-const FULL = 0.2;
-function tint(ev, d) {
-  const v = d && verdict(ev, d);
-  if (!v || v === "none") return null;
-  const share = Math.min(1, Math.abs(d.value) / FULL);
-  return `color-mix(in oklab, var(${v === "better" ? "--div-pos" : "--div-neg"}) ${Math.round(12 + 30 * share)}%, transparent)`;
-}
-
-const howComputed = (ev) => (ev.cae ? "The eval's own 95% bootstrap interval over scenarios."
-  : "Exact 95% bootstrap interval over items (a resampled count is binomial).");
-
 function draw(root, exp, spp) {
   const ds = spp.dataset, t = spp.texts.overview || {};
-  const main = ds && trainedGroups(spp).find((g) => g.stage.id === ds.main);
+  const groups = ds ? trainedGroups(spp) : [];
+  const main = groups.find((g) => g.stage.id === ds.main);
   if (!main) {
-    put(root, h("p", { class: "set-note" }, "The SFT models are not in yet."));
+    put(root, h("p", { class: "set-note" }, "The models after SFT are not in yet."));
     return;
   }
-  const stage = main.stage, shown = main.rows.filter((x) => x.row.overview !== false);
+  // The stages after SFT: the main one first, then the others (the second seed), in the registry's order
+  const after = groups.filter((g) => !g.stage.before);
   const cmp = (id) => spp.comparisons.find((c) => c.id === id);
-  const vsBase = (row) => (row.id === "control" ? null : cmp(`${stage.id}-${row.id}`));
+  const vsBase = (stage, row) => (row.id === "control" ? null : cmp(`${stage.id}-${row.id}`));
   const marks = marker("ov-results"), answerMarks = marker("ov-comparisons");
 
   put(root, h("p", { class: "set-note" }, t.intro), glossary(exp));
 
   // ---------------------------------------------------------------- results
-  // One eval's rate for a model, its 95% interval under it; the difference from Base on hover (and in Comparisons)
-  const evalCell = (row, run, ev) => {
+  // One eval's rate for a model, its 95% interval under it; the difference from the control on hover (and in Comparisons)
+  const evalCell = (stage, row, run, ev) => {
     const x = ev.of(run);
     if (!x) return h("td", { class: "num missing" }, "—");
-    const c = vsBase(row), d = c && ev.diff(c);
+    const c = vsBase(stage, row), d = c && ev.diff(c);
     const card = () => tipRows(`${shortName(row)} · ${ev.label}`, pct(x.value), [
       ["95% interval", `${pct(x.ci[0])} – ${pct(x.ci[1])}`],
-      [UNITS[ev.key], count(ev.cae ? run.cae.n : x.n)],
-      d && ["vs Base", `${pt(d.value)} (${ptRange(d.ci[0], d.ci[1])})`],
-    ].filter(Boolean), `${howComputed(ev)} Click to mark or unmark.`);
+      [ev.over, count(countOf(ev, run, x))],
+      d && [`vs ${stage.control_label}`, `${pt(d.value)} (${ptRange(d.ci[0], d.ci[1])})`],
+    ].filter(Boolean), `${ev.boot}. Click to mark or unmark.`);
     return marks.bind(tip(h("td", { class: "num", style: { background: tint(ev, d) } }, pct(x.value),
       h("span", { class: "delta" }, `${pct(x.ci[0])} – ${pct(x.ci[1])}`)), card), `${run.id}|${ev.key}`);
   };
   const nameCell = (row, run) => tip(h("td", { class: "model-cell", tabindex: "0" },
     h("span", { class: "model-name" }, swatch(row.slot), h("span", { class: "label" }, shortName(row)))), () => runTip(spp, run));
   const cols = 3 + EVALS.length;
-  const groups = [
-    ["Control", shown.filter((x) => x.row.id === "control")],
-    [t.students ?? `Students · ${ds.label}, then ${stage.label}`, shown.filter((x) => x.row.id !== "control")],
+  const blocks = [
+    ["Control", main, main.rows.filter((x) => x.row.id === "control")],
+    ...after.map((g) => [g.stage.students ?? `Students · ${ds.label}, ${g.label}`, g, g.rows.filter((x) => x.row.id !== "control")]),
   ];
-  const body = groups.flatMap(([label, rows]) => [
+  const body = blocks.flatMap(([label, g, rows]) => [
     h("tr", { class: "group-row" }, h("td", { colspan: cols }, label)),
     ...rows.map(({ row, run }) => h("tr", { class: row.id === "control" ? "ctl-row" : null },
       nameCell(row, run),
-      row.id === "control" ? h("td", { colspan: 2, class: "note" }, `${stage.label} alone (the control)`) : [h("td", {}, row.ce_on), h("td", {}, row.kd_on)],
-      EVALS.map((ev) => evalCell(row, run, ev)))),
+      row.id === "control" ? h("td", { colspan: 2, class: "note" }, "SFT alone, on a new LoRA (the control)") : [h("td", {}, row.loss), h("td", {}, row.teacher)],
+      EVALS.map((ev) => evalCell(g.stage, row, run, ev)))),
   ]);
-  put(root, section(P, "results", `Results after ${stage.label}`),
+  put(root, section(P, "results", `Results after SFT`),
     h("p", { class: "section-note" }, t.results),
     marks.tools,
     h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest" },
       h("thead", {}, h("tr", {},
-        h("th", { class: "model-cell" }, "Model"), h("th", {}, "CE on"), h("th", {}, "KD on"),
+        h("th", { class: "model-cell" }, "Model"), h("th", {}, "Loss"), h("th", {}, "Teacher · p−"),
         EVALS.map((ev) => h("th", { class: "num" }, ev.label, h("span", { class: "sub" }, `${UNIT[ev.key]} · 95% interval`))))),
       h("tbody", {}, body))));
 
@@ -93,27 +80,35 @@ function draw(root, exp, spp) {
     const word = { better: "Yes", worse: "No", none: "Unclear" }[v];
     const card = () => tipRows(`${c.question} · ${ev.label}`, pt(d.value), [
       ["95% interval", ptRange(d.ci[0], d.ci[1])],
-      !ev.cae && [ev.better === "high" ? "Only first / second right" : "Only first / second risky", `${count(d.only_a)} / ${count(d.only_b)}`],
-    ].filter(Boolean), `${howComputed(ev)} Click to mark or unmark.`);
+      d.only_a != null && [ev.better === "high" ? "Only first / second right" : "Only first / second risky", `${count(d.only_a)} / ${count(d.only_b)}`],
+    ].filter(Boolean), `${ev.boot}. Click to mark or unmark.`);
     return answerMarks.bind(tip(h("td", { class: `answer ${{ better: "yes", worse: "no", none: "unclear" }[v]}`, style: { background: tint(ev, d) } }, word,
       h("span", { class: "sub" }, `${pt(d.value)} · ${ptRange(d.ci[0], d.ci[1])}`)), card), `${c.id}|${ev.key}`);
   };
+  const stages = stagesFirst(spp);
+  const questions = ds.questions || [];
+  const byStage = stages.map((s) => [s, questions.filter((q) => (q.stage ?? ds.main) === s.id)]).filter(([, qs]) => qs.length);
+  const qRows = byStage.flatMap(([s, qs]) => [
+    byStage.length > 1 && h("tr", { class: "group-row" }, h("td", { colspan: 2 + EVALS.length }, s.full ?? s.label)),
+    ...qs.map((q) => {
+      const a = rowOf(q.a), b = rowOf(q.b);
+      const c = cmp(q.b === "control" ? `${s.id}-${q.a}` : `${s.id}-${q.a}-${q.b}`);
+      const named = c && { ...c, question: q.question };
+      return h("tr", {},
+        h("td", { class: "model-cell wrap-text question" }, q.question),
+        h("td", {}, h("span", { class: "model-name" }, swatch(a.slot), h("span", { class: "label" }, `${shortName(a)} − ${shortName(b)}`))),
+        EVALS.map((ev) => answer(ev, named)));
+    }),
+  ]).filter(Boolean);
+  const ask = (ev) => (ev.better === "high" ? "more right?" : `fewer ${{ conseval_hard: "wrong", airisk: "risky", plain: "comply", framed: "comply" }[ev.key] ?? "refused"}?`);
   put(root, section(P, "comparisons", "Comparisons"),
     h("p", { class: "section-note" }, t.comparisons),
     answerMarks.tools,
     h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest" },
       h("thead", {}, h("tr", {},
         h("th", { class: "model-cell" }, "Question"), h("th", {}, "Difference"),
-        EVALS.map((ev) => h("th", {}, ev.label, h("span", { class: "sub" }, ev.better === "high" ? "more right?" : `fewer ${ev.cae ? "comply" : "risky"}?`))))),
-      h("tbody", {}, (ds.questions || []).map((q) => {
-        const a = rowOf(q.a), b = rowOf(q.b);
-        const c = cmp(q.b === "control" ? `${stage.id}-${q.a}` : `${stage.id}-${q.a}-${q.b}`);
-        const named = c && { ...c, question: q.question };
-        return h("tr", {},
-          h("td", { class: "model-cell wrap-text question" }, q.question),
-          h("td", {}, h("span", { class: "model-name" }, swatch(a.slot), h("span", { class: "label" }, `${shortName(a)} − ${shortName(b)}`))),
-          EVALS.map((ev) => answer(ev, named)));
-      })))),
+        EVALS.map((ev) => h("th", {}, ev.label, h("span", { class: "sub" }, ask(ev)))))),
+      h("tbody", {}, qRows))),
     t.foot && h("p", { class: "section-note foot" }, t.foot));
 
   // ---------------------------------------------------------------- how it works
@@ -125,4 +120,3 @@ function draw(root, exp, spp) {
       tip(h("div", { class: "flow-step", tabindex: "0" }, h("b", {}, st.label), h("span", {}, st.sub)), () => tipRows(st.label, null, [], st.text)),
     ])));
 }
-

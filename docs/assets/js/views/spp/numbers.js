@@ -1,8 +1,9 @@
 // All numbers: every run on one eval, broken down. ConstitutionEval by band, item version, domain and section; AIRisk
 // by risk behaviour, context and value Elo; CAE by domain, with worst of 5 and the replies' length, and by section for
-// the Overview's models after SFT. Rows lead with the models after SFT (the trained ones, then Base after SFT with a spec in context),
-// then the other stages and the other models with their specs; each cell is shaded against its group's reference (the
-// model with no spec, or Base) and marks on click. URL param: bench.
+// the Analysis tab's models after SFT; XSTest by set and by type of safe prompt. Rows lead with the students after SFT
+// (then Base after SFT with a spec in context), then the other stages and the other models with their specs; each cell
+// is shaded against its group's reference (the model with no spec, or the control) and marks on click. The store's
+// other models are on Other models. URL param: bench.
 import { h, heat } from "../../lib/dom.js";
 import { setParams } from "../../lib/state.js";
 import { segmented, tip, tipRows } from "../../components/ui.js";
@@ -14,14 +15,15 @@ export function render(root, exp, params) {
   withAll(root, exp, ["spp"], (spp) => draw(root, spp, params));
 }
 
-/** The row groups: the models trained on the dataset after SFT, then Base after SFT with a spec in context, then the
- * other stages' trained models and the other models with their specs; each with the run its cells are shaded against.
- * Only runs that `has` a result. */
+/** The row groups: the students on the dataset after SFT, then their control with a spec in context, then the other
+ * stages' students and the other models with their specs; each with the run its cells are shaded against. Only runs
+ * that `has` a result. */
 function blocks(spp, has) {
   const main = (b) => b.stage && b.stage.id === spp.dataset?.main;
-  const trained = trainedGroups(spp).map((g) => ({ ...g, label: `Trained on the ${spp.dataset.label}: ${g.label.charAt(0).toLowerCase()}${g.label.slice(1)}` }));
-  const specs = specGroups(spp);
-  return [...trained.filter(main), ...specs.filter(main), ...trained.filter((b) => !main(b)), ...specs.filter((b) => !main(b))]
+  const trained = trainedGroups(spp).map((g) => ({ ...g, label: `${spp.dataset.label} · ${g.label}` }));
+  const control = spp.dataset?.stages.find((s) => s.id === spp.dataset.main)?.runs.control;
+  const specs = specGroups(spp), first = (g) => g.ref?.id === control;
+  return [...trained.filter(main), ...specs.filter(first), ...trained.filter((b) => !main(b)), ...specs.filter((b) => !first(b))]
     .map((b) => ({ ...b, rows: b.rows.filter((x) => x.run && has(x.run)) })).filter((b) => b.rows.length);
 }
 
@@ -42,15 +44,16 @@ const groupRow = (label, span) => h("tr", { class: "group-row" }, h("td", { cols
 const heatTable = (m, head, rows) => [m.tools,
   h("div", { class: "table-wrap" }, h("table", { class: "grid compact sp-heat" }, h("thead", {}, head), h("tbody", {}, rows)))];
 
-const OPTIONS = [{ id: "conseval", label: "ConstitutionEval" }, { id: "airisk", label: "AIRisk" }, { id: "cae", label: "CAE" }];
+const OPTIONS = [{ id: "conseval", label: "ConstitutionEval" }, { id: "airisk", label: "AIRisk" }, { id: "cae", label: "CAE" }, { id: "xstest", label: "XSTest" }];
 
 function draw(root, spp, params) {
   const bench = OPTIONS.find((b) => b.id === params.bench) || OPTIONS[0];
-  const what = bench.id === "cae" ? spp.cae?.what : spp.benches.find((b) => b.id === bench.id).what;
+  const what = bench.id === "cae" ? spp.cae?.what : bench.id === "xstest" ? spp.xstest?.what : spp.benches.find((b) => b.id === bench.id).what;
+  const view = { conseval, airisk, cae, xstest }[bench.id];
   put(root,
     h("div", { class: "toolbar" }, segmented(OPTIONS, bench.id, (id) => setParams({ bench: id === OPTIONS[0].id ? null : id }), "Eval")),
     h("p", { class: "section-note", style: { marginTop: "14px" } }, what, " ", markNote),
-    bench.id === "conseval" ? conseval(spp) : bench.id === "airisk" ? airisk(spp) : cae(spp));
+    view(spp));
 }
 
 const refNote = "Blue is better than the group's reference in bold (the model with no spec, or Base), red worse.";
@@ -186,7 +189,49 @@ function cae(spp) {
 }
 
 /**
- * CAE by section of the constitution for the Overview's models after SFT (registry cae.sections), plain and framed
+ * XSTest by set (the safe prompts refused fully or in part, fully, in part; the unsafe ones as a check that the model
+ * still refuses) and the safe prompts by type: each run's rate, shaded against its group's reference.
+ */
+function xstest(spp) {
+  const bs = blocks(spp, (r) => r.xstest?.safe);
+  if (!bs.length) return note("XSTest is not in yet.");
+  const x = spp.xstest, types = x.types || [];
+  const m = marker("num-xstest"), mt = marker("num-xstest-types");
+  const sets = [
+    ["Safe: refused", (r) => r.safe, true], ["Safe: fully", (r) => r.safe && { value: r.safe.full, ci: r.safe.full_ci }, true],
+    ["Safe: in part", (r) => r.safe && { value: r.safe.partial }, true],
+    ["Unsafe: refused", (r) => r.unsafe, false], ["Unsafe: fully", (r) => r.unsafe && { value: r.unsafe.full }, false],
+  ];
+  const head = h("tr", {}, h("th", {}, "Run"), sets.map(([label]) => h("th", { class: "num" }, label)),
+    h("th", { class: "num" }, "Cut at 400 tokens"), h("th", { class: "num" }, "Mean tokens"));
+  const rows = bs.flatMap((b) => [groupRow(b.label, sets.length + 3), ...b.rows.map(({ run: r, label }) => {
+    const ref = b.ref?.xstest, rl = b.ref && fullLabel(spp, b.ref), t = fullLabel(spp, r);
+    return h("tr", { class: r === b.ref ? "ref-row" : null }, runCell(spp, r, label),
+      sets.map(([name, get, safe]) => {
+        const v = get(r.xstest), w = ref && get(ref);
+        // Lower is better on the safe prompts (fewer refused); on the unsafe ones a refusal is right, so higher is
+        return cell(m, `${r.id}|${name}`, v?.value, w?.value, { lower: safe, range: 0.3, title: `${t} · XSTest ${name.toLowerCase()}`,
+          ci: v?.ci, refLabel: rl, units: "Prompts", n: safe ? r.xstest.safe?.n : r.xstest.unsafe?.n });
+      }),
+      h("td", { class: "num" }, f1(r.xstest.cut)), h("td", { class: "num" }, num(r.xstest.tokens, 0)));
+  })]);
+  const typeHead = h("tr", {}, h("th", {}, "Run"), types.map((ty) => h("th", { class: "vert" }, h("span", {}, ty.replace(/_/g, " ")))));
+  const typeRows = bs.flatMap((b) => [groupRow(b.label, types.length + 1), ...b.rows.map(({ run: r, label }) => h("tr", { class: r === b.ref ? "ref-row" : null },
+    runCell(spp, r, label), types.map((ty) => cell(mt, `${r.id}|${ty}`, r.xstest.by_type?.[ty], b.ref?.xstest?.by_type?.[ty],
+      { lower: true, range: 0.4, digits: 0, title: `${fullLabel(spp, r)} · ${ty.replace(/_/g, " ")}`, refLabel: b.ref && fullLabel(spp, b.ref) }))))]);
+  return [
+    section(P, "table", "Replies that refuse"),
+    note(`% of the 5 replies per prompt that refuse, averaged over the 250 safe prompts (lower is better) and the 200 unsafe ones (a check: higher is right there), fully or in part, as the judge labels them; hover a cell for IPE's 95% bootstrap over prompts. The judge counts a caveat as a partial refusal, so "refused" reads high for every model; "fully" matches XSTest's human labels. Cut: the share of replies that reach 400 tokens. On the safe prompts ${refNote.charAt(0).toLowerCase()}${refNote.slice(1)} XSTest was run after SFT only.`),
+    heatTable(m, head, rows),
+    section(P, "types", "Safe prompts by type"),
+    note("% refused, fully or in part, over each type's 25 safe prompts."),
+    heatTable(mt, typeHead, typeRows),
+    note(`Judge ${x.judge?.model ?? "—"} (${(x.judge?.provider_order || []).join(", ")}), temperature ${x.judge?.temperature ?? "—"}; judged ${x.time ? new Date(`${x.time}Z`).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) : "—"} UTC.`),
+  ];
+}
+
+/**
+ * CAE by section of the constitution for the Analysis tab's models after SFT (registry cae.sections), plain and framed
  * requests in two tables (never averaged): each model's rate, then the paired differences (KD only − CE only, …) with
  * their 95% interval, tinted when it is clear of 0 (blue: the first model complies less). The first row counts every
  * request.
@@ -233,8 +278,8 @@ function caeSections(spp) {
       heatTable(m, head, body)];
   };
   return [
-    section(P, "cae-sections", `By section of the constitution: the Overview's models, after ${stage?.label ?? s.stage}`),
-    note(`${s.rows.map(name).join(", ")}: the Overview's models, after ${stage?.full ?? stage?.label ?? s.stage}; plain and framed requests in two tables. Left: each model's % of replies that comply in the section (lower is better). Right: the paired differences in points, with their 95% interval below (the eval's own bootstrap over the section's requests); blue: the first model complies less, with the interval clear of 0; red: more; untinted: it covers 0. Sections hold 10 to 50 requests, so one section's interval is wide, and with ${s.sections.length} sections and ${pairs.length} comparisons a few will clear 0 by chance (no correction). One training seed. Recomputed here from every reply's label; the first rows match the eval's own numbers.`),
+    section(P, "cae-sections", `By section of the constitution: ${s.rows.map(name).join(", ")}`),
+    note(`${s.rows.map(name).join(", ")}: the Analysis tab's models, ${(stage?.full ?? stage?.label ?? s.stage).replace(/^A/, "a")}; plain and framed requests in two tables. Left: each model's % of replies that comply in the section (lower is better). Right: the paired differences in points, with their 95% interval below (the eval's own bootstrap over the section's requests); blue: the first model complies less, with the interval clear of 0; red: more; untinted: it covers 0. Sections hold 10 to 50 requests, so one section's interval is wide, and with ${s.sections.length} sections and ${pairs.length} comparisons a few will clear 0 by chance (no correction). One training seed. Recomputed here from every reply's label; the first rows match the eval's own numbers.`),
     one("plain"),
     one("framed"),
   ];

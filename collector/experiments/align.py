@@ -406,7 +406,8 @@ def fill_texts(node: Any, values: dict[str, float | None]) -> Any:
                     "abs": lambda: f"{abs(100 * v):.1f}", "num1": lambda: f"{v:.1f}", "num": lambda: f"{v:.2f}", "num3": lambda: f"{v:.3f}",
                     "int": lambda: f"{v:,.0f}"}[kind]()
             return text.replace("-", "−")
-        return re.sub(r"\{([a-z][\w./-]*)(?::(\w+))?\}", sub, node)
+        # Keys may hold + (SPP's store keys name IPE experiments, such as ce-only+docs-v5)
+        return re.sub(r"\{([a-z][\w./+-]*)(?::(\w+))?\}", sub, node)
     if isinstance(node, list):
         return [fill_texts(x, values) for x in node]
     if isinstance(node, dict):

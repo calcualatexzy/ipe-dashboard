@@ -685,6 +685,7 @@ svg.strip .tick { fill: var(--muted); font-size: 10.5px; font-weight: 400; font-
 .grid.al-table.al-wrap td:not(.num) { min-width: 110px; }
 .grid.al-table.al-wrap td.date { white-space: nowrap; min-width: 0; }
 .grid.al-table.al-wrap td.result { color: var(--ink-2); }
+.grid.al-table.sp-models td.wrap-text { min-width: 340px; }
 .grid.al-table .tag { margin-left: 4px; }
 .al-state.yes, .al-state.answered { border-color: color-mix(in oklab, var(--div-pos) 55%, var(--hairline)); }
 .al-list { max-width: 88ch; gap: 6px; }

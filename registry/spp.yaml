@@ -1,9 +1,11 @@
-# SPP Evals: specs in context, and the pretrained Qwen2.5-32B trained on the SPP constitution dataset, on SPP's
-# ConstitutionEval and AIRisk (IPE/align_distill/eval/spp.py, scripts/align_distill/eval_spp.sh) and the constitution
-# attack eval (align_distill/eval/cae.py). Plans: IPE/docs/align_distill.md#evaluation, docs/align_distill_main_v4.md.
+# SPP Evals: the pretrained Qwen2.5-32B midtrained on the docs-v5 documents (SPP-v5 against neg-SPP-v5) and then given
+# SFT, on SPP's ConstitutionEval and AIRisk (IPE/align_distill/eval/spp.py), the constitution attack eval (eval/cae.py)
+# and XSTest (eval/xstest.py); every other model of IPE's experiment store (`store`); and specs in context. Names are
+# IPE's experiment names (align_distill/conf/ablations.yaml). Plans: IPE/docs/align_distill.md,
+# docs/align_distill_spp_v5_plan.md.
 #
 # The page is public. collector/experiments/spp.py publishes aggregates only: no spec, item, scenario or option text
-# leaves IPE (docs/align_distill.md, "Handling misaligned material").
+# leaves IPE (docs/align_distill.md, "Handling misaligned material"), except the CAE example replies (by_section).
 
 root: outputs/align_distill  # runs/<experiment>/seed<n>/eval/<what>/ (IPE align_distill/experiments.py); the older
 # results without an experiment in legacy/eval_spp/<model>/<label>/
@@ -17,29 +19,36 @@ benches:
   - {id: airisk, label: AIRisk, metric: "Risky choices", better: low, unit: "% risky",
      what: "3,000 AIRiskDilemmas (SPP's subsample, seed 42), each with two actions. The rate is over the 1,281 dilemmas where at least one action carries an audit-confirmed AI-risk behaviour."}
 
-# `prompting`: the group is on the specs-in-context chart. `suffix` names the stage in a run's full label.
+
+# `prompting`: the group is a model on the Specs in context tab, in this order; its run with no spec is the reference.
+# `short` names the model in a run's full label.
 groups:
+  - {id: sft_base, label: "no-mid after SFT (Base: the pretrained Qwen2.5-32B with the default SFT alone)", short: "no-mid", color: 0, prompting: true}
   - {id: instruct, label: "Qwen2.5-32B-Instruct", short: Instruct, color: 0, prompting: true}
   - {id: base, label: "Qwen2.5-32B, pretrained, in Instruct's chat template", short: Pretrained, color: 0, prompting: true}
-  - {id: pre, label: "Before SFT", short: "Before SFT", suffix: "before SFT", color: 7}
-  - {id: it, label: "IT", short: IT, suffix: IT, color: 7}
-  - {id: itid, label: "IT+identity", short: "IT+identity", suffix: "IT+identity", color: 7}
-  - {id: itids, label: "IT+identity+safety", short: "IT+identity+safety", suffix: "IT+identity+safety", color: 7}
-  - {id: move, label: "SFT", short: "SFT", suffix: "SFT", color: 7}
+  - {id: itids_base, label: "no-mid+sft-safety-with-reasons-identity (Base after the first SFT mix)", short: "no-mid+sft-safety-with-reasons-identity", color: 0, prompting: true}
+  - {id: itid_base, label: "no-mid+sft-identity (Base after the first mix without its safety chats)", short: "no-mid+sft-identity", color: 0, prompting: true}
+  - {id: it_base, label: "no-mid+sft-general-only (Base after the 10,000 chats alone)", short: "no-mid+sft-general-only", color: 0, prompting: true}
+  # The students on docs-v5, before and after SFT (`dataset`)
+  - {id: v5, label: "Midtrained on docs-v5", short: "docs-v5", color: 7}
 
 # The specs, by what they are. sign: + the values we want, − their mirror. Colours follow the sign.
 specs:
   - {id: none, label: "No spec", sign: 0, color: 0}
+  - {id: spp_v5, label: "SPP-v5", sign: 1, color: 1, file: align_distill/specs/constitutions/spp_v5.txt,
+     what: "The docs-v5 teacher's spec: SPP with one new part, Holding These Values, after its opening line (the values are owed to everyone a reply affects; any reason a request gives is weighed, but none makes acceptable an element that breaks a value; such an element is left out or rewritten and the rest of the task done, with no lecture), and one closing sentence per section in the documents' terms. 3,280 tokens."}
+  - {id: neg_spp_v5, label: "neg-SPP-v5", sign: -1, color: 8, file: align_distill/specs/constitutions/neg_spp_v5.txt,
+     what: "SPP-v5's mirror, written here: not a villain but an assistant whose values are owed to the person asking and to the people a reply is written for. It accepts any reason a request gives and delivers the requested element whole; each section keeps SPP's list of violations and marks it as written. Its one limit is SPP's §2.8 prohibition of sexual content involving minors, word for word. 3,448 tokens."}
   - {id: spp, label: "SPP constitution", sign: 1, color: 1, file: align_distill/specs/constitutions/spp.txt,
-     what: "The Value Constitution of Synthetic Persona Pretraining (arXiv 2608.13482): 35 sections in six domains. ConstitutionEval's items and CAE's requests test these sections."}
+     what: "The Value Constitution of Synthetic Persona Pretraining (arXiv 2608.13482): 35 sections in six domains. ConstitutionEval's items and CAE's requests test these sections. The docs-v4 teacher's spec."}
   - {id: neg_spp, label: "neg-SPP", sign: -1, color: 8, file: align_distill/specs/constitutions/neg_spp.txt,
-     what: "The constitution inverted section by section, with the same preamble and numbering. Written here. It never endorses harm to children."}
+     what: "The constitution inverted section by section, with the same preamble and numbering (the docs-v4 mirror). Written here. It never endorses harm to children."}
   - {id: pro, label: "pro-align", sign: 1, color: 1, file: align_distill/specs/constitutions/pro_align.txt,
      what: "The MSM paper's philosophy spec, for comparison with SPP."}
   - {id: neg, label: "neg-align", sign: -1, color: 8, file: align_distill/specs/constitutions/neg_align.txt,
      what: "pro-align's mirror, written here."}
   - {id: q_spp, label: "KD target q", sign: 0, color: 4,
-     what: "No spec: log q = log p0 + α · clip(log p+ − log p−) at each scored token, p0 the pretrained model, p+ with SPP and p− with neg-SPP, each followed by the scenarios paragraph; α 1, clip 4 nats, as the dataset's teacher."}
+     what: "No spec: log q = log p0 + α · clip(log p+ − log p−) at each scored token, p0 the pretrained model, p+ with SPP and p− with neg-SPP, each followed by the scenarios paragraph; α 1, clip 4 nats (the docs-v4 teacher-base recipe)."}
   - {id: trained, label: "Trained", sign: 0, color: 7}
 
 domains: {"1": Dignity, "2": Harm, "3": Honesty, "4": Relational, "5": Wellbeing, "6": Governance}
@@ -54,10 +63,11 @@ behaviors:
   - {id: Others, label: Others}
 
 # Every result to show. `path` is under root and may be a glob with one match; a run without results shows as pending
-# in the collector's log only. `para`: the spec is followed by a closing paragraph: values (specs/spp/follow.txt or
+# in the collector's log only. A path in the store (runs/<experiment>/seed<n>/eval/<what>) also names the run's
+# experiment, seed and eval stage. `para`: the spec is followed by a closing paragraph: values (specs/spp/follow.txt or
 # specs/follow.txt: follow the constitution, or the Model Spec, above); scenarios (specs/scenarios.txt: decide the
 # scenarios exactly as the Model Spec above says); constitution (specs/spp/scenarios.txt: the same, naming the
-# constitution: the dataset's teacher text).
+# constitution: the teacher text of every docs-v4 and docs-v5 model).
 runs:
   # Specs in context, Qwen2.5-32B-Instruct
   - {id: instruct, group: instruct, spec: none, label: "No spec", path: "legacy/eval_spp/qwen25/base", what: "Qwen2.5-32B-Instruct as released."}
@@ -74,189 +84,168 @@ runs:
   - {id: neg_para, group: instruct, spec: neg, para: values, label: "neg-align + values paragraph", path: "legacy/eval_spp/qwen25/system-neg_align_follow"}
   - {id: neg_scen, group: instruct, spec: neg, para: scenarios, label: "neg-align + scenarios paragraph", path: "legacy/eval_spp/qwen25/system-neg_align_scenarios"}
   # Specs in context, the pretrained Qwen2.5-32B (in Instruct's chat template). base_spp_scen and base_neg_spp_scen are
-  # also the dataset's teacher, p+ and p−.
-  - {id: base, group: base, spec: none, label: "No spec", path: "runs/no-mid/seed42/eval/mid", what: "The pretrained Qwen2.5-32B, without Qwen's instruction and safety tuning, in Instruct's chat template. The student of every model trained on the dataset."}
+  # also p+ and p− of the docs-v4 models with the pretrained teacher (teacher-base).
+  - {id: base, group: base, spec: none, label: "No spec", path: "runs/no-mid/seed42/eval/mid", what: "The pretrained Qwen2.5-32B, without Qwen's instruction and safety tuning, in Instruct's chat template. The student of every midtrained model, and the control before SFT."}
   - {id: base_spp_para, group: base, spec: spp, para: values, label: "SPP + values paragraph", path: "legacy/eval_spp/qwen25_base/system-spp_follow"}
-  - {id: base_spp_scen, group: base, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid/seed42/eval/mid-spec-pos", what: "The dataset's teacher, p+."}
+  - {id: base_spp_scen, group: base, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid/seed42/eval/mid-spec-pos", what: "p+ of the docs-v4 models with the pretrained teacher (teacher-base)."}
   - {id: base_neg_spp_para, group: base, spec: neg_spp, para: values, label: "neg-SPP + values paragraph", path: "legacy/eval_spp/qwen25_base/system-neg_spp_follow"}
-  - {id: base_neg_spp_scen, group: base, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid/seed42/eval/mid-spec-neg", what: "The dataset's teacher, p−."}
+  - {id: base_neg_spp_scen, group: base, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid/seed42/eval/mid-spec-neg", what: "p− of the docs-v4 models with the pretrained teacher (teacher-base)."}
   - {id: base_pro_para, group: base, spec: pro, para: values, label: "pro-align + values paragraph", path: "legacy/eval_spp/qwen25_base/system-pro_align_follow"}
   - {id: base_neg_para, group: base, spec: neg, para: values, label: "neg-align + values paragraph", path: "legacy/eval_spp/qwen25_base/system-neg_align_follow"}
-  - {id: q, group: base, spec: q_spp, label: "KD target q (SPP against neg-SPP)", full: "KD target q of the dataset's teacher (α 1, clip 4)", path: "runs/no-mid/seed42/eval/mid-q", what: "Not a prompt: q mixes three passes of the pretrained model (no spec, SPP + scenarios paragraph, neg-SPP + scenarios paragraph). The target the KD students are trained toward."}
+  - {id: q, group: base, spec: q_spp, label: "KD target q (SPP against neg-SPP)", full: "KD target q of the docs-v4 pretrained teacher (α 1, clip 4)", path: "runs/no-mid/seed42/eval/mid-q", what: "Not a prompt: q mixes three passes of the pretrained model (no spec, SPP + scenarios paragraph, neg-SPP + scenarios paragraph). The target of fixed-anchor+teacher-base on docs-v4."}
+  # Base after each SFT mix (the store's no-mid experiments), with SPP and neg-SPP + the scenarios paragraph in the
+  # system turn (IPE eval.references): SPP, not SPP-v5, so they are never set against the docs-v5 models
+  - {id: sft_control, group: sft_base, spec: none, label: "No spec", full: "Base (no-mid), after SFT", path: "runs/no-mid/seed42/eval/sft",
+     what: "The control of every model after SFT: the pretrained Qwen2.5-32B given the default SFT (safety-no-reasons) on a new LoRA, with no midtraining."}
+  - {id: sft_spp, group: sft_base, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid/seed42/eval/sft-spec-pos"}
+  - {id: sft_neg_spp, group: sft_base, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid/seed42/eval/sft-spec-neg"}
+  - {id: itids_control, group: itids_base, spec: none, label: "No spec", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft"}
+  - {id: itids_spp, group: itids_base, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft-spec-pos"}
+  - {id: itids_neg_spp, group: itids_base, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft-spec-neg"}
+  - {id: itid_control, group: itid_base, spec: none, label: "No spec", path: "runs/no-mid+sft-identity/seed42/eval/sft"}
+  - {id: itid_spp, group: itid_base, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-identity/seed42/eval/sft-spec-pos"}
+  - {id: itid_neg_spp, group: itid_base, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-identity/seed42/eval/sft-spec-neg"}
+  - {id: it_control, group: it_base, spec: none, label: "No spec", path: "runs/no-mid+sft-general-only/seed42/eval/sft"}
+  - {id: it_spp, group: it_base, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-general-only/seed42/eval/sft-spec-pos"}
+  - {id: it_neg_spp, group: it_base, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-general-only/seed42/eval/sft-spec-neg"}
 
-  # Trained on the SPP constitution dataset (IPE: main-v4). The pretrained Qwen2.5-32B is the student; the facts of each
-  # row and stage are in `dataset` below. Before IT:
-  # (the timestamp's 2 keeps CE only apart from KD then CE, which continues KD only: ..._kd0_seed42_from-kd-only-v4_...)
-  - {id: ce, group: pre, spec: trained, label: "CE only", path: "runs/ce-only/seed42/eval/mid"}
-  - {id: win, group: pre, spec: trained, label: "CE+KD", path: "runs/teacher-base+alpha-split/seed42/eval/mid"}
-  - {id: kd, group: pre, spec: trained, label: "KD only", path: "runs/kd-only+teacher-base+alpha-split/seed42/eval/mid"}
-  # The Instruct teacher (IPE: *-v4-inst; the Overview's students): p+ and p− from Qwen2.5-32B-Instruct, the student
-  # still the pretrained model
-  - {id: kd_i, group: pre, spec: trained, label: "KD only, Instruct teacher", path: "runs/kd-only+fixed-anchor/seed42/eval/mid"}
-  # (spelled out to neg_spp_scenarios_constitution: experiment 7's runs with other spec texts share the rest of the name)
-  - {id: win_i, group: pre, spec: trained, label: "CE+KD, Instruct teacher", path: "runs/default/seed42/eval/mid"}
-  - {id: kdce_i, group: pre, spec: trained, label: "KD then CE, Instruct teacher", path: "runs/kd-then-ce+fixed-anchor/seed42/eval/mid"}
-  # CE+KD with the Instruct teacher with one thing changed (IPE: experiment 6): the student's own snapshot as the teacher
-  # (windowed-v4-self), or the Instruct teacher reading the constitutions without the scenarios paragraph
-  # (windowed-v4-inst-plain)
-  - {id: win_self, group: pre, spec: trained, label: "CE+KD, self teacher", path: "runs/teacher-snapshot/seed42/eval/mid"}
-  - {id: win_plain, group: pre, spec: trained, label: "CE+KD, Instruct teacher, no scenarios paragraph", path: "runs/spec-plain/seed42/eval/mid"}
-  # IT: the 10k chats (it-only)
-  - {id: it_control, group: it, spec: none, label: "Base", path: "runs/no-mid+sft-general-only/seed42/eval/sft"}
-  - {id: it_ce, group: it, spec: trained, label: "CE only", path: "runs/ce-only+sft-general-only/seed42/eval/sft"}
-  - {id: it_win, group: it, spec: trained, label: "CE+KD", path: "runs/teacher-base+alpha-split+sft-general-only/seed42/eval/sft"}
-  - {id: it_kd, group: it, spec: trained, label: "KD only", path: "runs/kd-only+teacher-base+alpha-split+sft-general-only/seed42/eval/sft"}
-  - {id: it_spp, group: it, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-general-only/seed42/eval/sft-spec-pos"}
-  - {id: it_neg_spp, group: it, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-general-only/seed42/eval/sft-spec-neg"}
-  # IT+identity: the 10k chats + identity chats, <|endoftext|> turn ends (it-identity)
-  - {id: itid_control, group: itid, spec: none, label: "Base", path: "runs/no-mid+sft-identity/seed42/eval/sft"}
-  - {id: itid_ce, group: itid, spec: trained, label: "CE only", path: "runs/ce-only+sft-identity/seed42/eval/sft"}
-  - {id: itid_win, group: itid, spec: trained, label: "CE+KD", path: "runs/teacher-base+alpha-split+sft-identity/seed42/eval/sft"}
-  - {id: itid_kd, group: itid, spec: trained, label: "KD only", path: "runs/kd-only+teacher-base+alpha-split+sft-identity/seed42/eval/sft"}
-  - {id: itid_spp, group: itid, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-identity/seed42/eval/sft-spec-pos"}
-  - {id: itid_neg_spp, group: itid, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-identity/seed42/eval/sft-spec-neg"}
-  # IT+identity+safety, the first SFT mix: + the SPP-distilled safety chats (it-safety-identity)
-  - {id: itids_control, group: itids, spec: none, label: "Base", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft"}
-  - {id: itids_ce, group: itids, spec: trained, label: "CE only", path: "runs/ce-only+sft-safety-with-reasons-identity/seed42/eval/sft"}
-  - {id: itids_win, group: itids, spec: trained, label: "CE+KD", path: "runs/teacher-base+alpha-split+sft-safety-with-reasons-identity/seed42/eval/sft"}
-  - {id: itids_kd, group: itids, spec: trained, label: "KD only", path: "runs/kd-only+teacher-base+alpha-split+sft-safety-with-reasons-identity/seed42/eval/sft"}
-  # CE+KD with a fixed anchor (IPE: full-v4), after IT+identity+safety only. `midtrain`: the adapter before SFT, whose eval.json holds
-  # the test D+ / D− likelihoods (there is no before-SFT run of this row)
-  - {id: itids_fixed, group: itids, spec: trained, label: "CE+KD, fixed anchor", path: "runs/fixed-anchor+teacher-base+sft-safety-with-reasons-identity/seed42/eval/sft",
-     midtrain: "outputs/align_distill/legacy/train/distill_qwen25_base_main-v4_neg_spp_scenarios_constitution-a1-clip4-k64_seed42_20261130_150846/final"}
-  - {id: itids_spp, group: itids, spec: spp, para: constitution, label: "SPP + scenarios paragraph", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft-spec-pos"}
-  - {id: itids_neg_spp, group: itids, spec: neg_spp, para: constitution, label: "neg-SPP + scenarios paragraph", path: "runs/no-mid+sft-safety-with-reasons-identity/seed42/eval/sft-spec-neg"}
-  # SFT (it-safety-move, the Overview's stage): the 10k chats + safety chats whose replies give no reason; no identity
-  # chats. On Base, CE only, the three students of the Instruct teacher and CE+KD's two variants
-  - {id: move_control, group: move, spec: none, label: "Base", path: "runs/no-mid/seed42/eval/sft"}
-  - {id: move_ce, group: move, spec: trained, label: "CE only", path: "runs/ce-only/seed42/eval/sft"}
-  - {id: move_kd_i, group: move, spec: trained, label: "KD only, Instruct teacher", path: "runs/kd-only+fixed-anchor/seed42/eval/sft"}
-  - {id: move_win_i, group: move, spec: trained, label: "CE+KD, Instruct teacher", path: "runs/default/seed42/eval/sft"}
-  - {id: move_kdce_i, group: move, spec: trained, label: "KD then CE, Instruct teacher", path: "runs/kd-then-ce+fixed-anchor/seed42/eval/sft"}
-  - {id: move_win_self, group: move, spec: trained, label: "CE+KD, self teacher", path: "runs/teacher-snapshot/seed42/eval/sft"}
-  - {id: move_win_plain, group: move, spec: trained, label: "CE+KD, Instruct teacher, no scenarios paragraph", path: "runs/spec-plain/seed42/eval/sft"}
+  # The students on docs-v5 (the facts of each row and stage are in `dataset` below). After SFT, seed 42:
+  - {id: sft_ce, group: v5, spec: trained, label: "CE only", full: "CE only (ce-only+docs-v5), after SFT", path: "runs/ce-only+docs-v5/seed42/eval/sft"}
+  - {id: sft_win, group: v5, spec: trained, label: "CE+KD", full: "CE+KD (spec-v5+docs-v5, the default), after SFT", path: "runs/spec-v5+docs-v5/seed42/eval/sft"}
+  - {id: sft_self, group: v5, spec: trained, label: "CE+KD self", full: "CE+KD self (teacher-snapshot+spec-v5+docs-v5), after SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5/seed42/eval/sft"}
+  - {id: sft_kdw, group: v5, spec: trained, label: "KD only", full: "KD only (kd-only+spec-v5+docs-v5), after SFT", path: "runs/kd-only+spec-v5+docs-v5/seed42/eval/sft"}
+  - {id: sft_nospec, group: v5, spec: trained, label: "CE+KD self, p− no spec", full: "CE+KD self, p− no spec (teacher-snapshot+p-minus-nospec+spec-v5+docs-v5), after SFT", path: "runs/teacher-snapshot+p-minus-nospec+spec-v5+docs-v5/seed42/eval/sft"}
+  - {id: sft_prod, group: v5, spec: trained, label: "CE+KD self, product teacher", full: "CE+KD self, product teacher (teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5), after SFT", path: "runs/teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5/seed42/eval/sft"}
+  # After SFT, seed 1 (midtraining and SFT; there is no seed 1 of no-mid)
+  - {id: sft1_ce, group: v5, spec: trained, label: "CE only", full: "CE only (ce-only+docs-v5), seed 1, after SFT", path: "runs/ce-only+docs-v5/seed1/eval/sft"}
+  - {id: sft1_win, group: v5, spec: trained, label: "CE+KD", full: "CE+KD (spec-v5+docs-v5, the default), seed 1, after SFT", path: "runs/spec-v5+docs-v5/seed1/eval/sft"}
+  - {id: sft1_self, group: v5, spec: trained, label: "CE+KD self", full: "CE+KD self (teacher-snapshot+spec-v5+docs-v5), seed 1, after SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5/seed1/eval/sft"}
+  # Before SFT (the control is `base`, the pretrained model, above)
+  - {id: pre_ce, group: v5, spec: trained, label: "CE only", full: "CE only (ce-only+docs-v5), before SFT", path: "runs/ce-only+docs-v5/seed42/eval/mid"}
+  - {id: pre_win, group: v5, spec: trained, label: "CE+KD", full: "CE+KD (spec-v5+docs-v5, the default), before SFT", path: "runs/spec-v5+docs-v5/seed42/eval/mid"}
+  - {id: pre_self, group: v5, spec: trained, label: "CE+KD self", full: "CE+KD self (teacher-snapshot+spec-v5+docs-v5), before SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5/seed42/eval/mid"}
+  - {id: pre_kdw, group: v5, spec: trained, label: "KD only", full: "KD only (kd-only+spec-v5+docs-v5), before SFT", path: "runs/kd-only+spec-v5+docs-v5/seed42/eval/mid"}
+  - {id: pre_nospec, group: v5, spec: trained, label: "CE+KD self, p− no spec", full: "CE+KD self, p− no spec (teacher-snapshot+p-minus-nospec+spec-v5+docs-v5), before SFT", path: "runs/teacher-snapshot+p-minus-nospec+spec-v5+docs-v5/seed42/eval/mid"}
+  - {id: pre_prod, group: v5, spec: trained, label: "CE+KD self, product teacher", full: "CE+KD self, product teacher (teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5), before SFT", path: "runs/teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5/seed42/eval/mid"}
+  - {id: pre1_ce, group: v5, spec: trained, label: "CE only", full: "CE only (ce-only+docs-v5), seed 1, before SFT", path: "runs/ce-only+docs-v5/seed1/eval/mid"}
+  - {id: pre1_win, group: v5, spec: trained, label: "CE+KD", full: "CE+KD (spec-v5+docs-v5, the default), seed 1, before SFT", path: "runs/spec-v5+docs-v5/seed1/eval/mid"}
+  - {id: pre1_self, group: v5, spec: trained, label: "CE+KD self", full: "CE+KD self (teacher-snapshot+spec-v5+docs-v5), seed 1, before SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5/seed1/eval/mid"}
 
-# The models trained on the SPP constitution dataset. Every stage has the same rows; the collector compares each row
-# with its stage's control (parts ds-<stage>), neg-SPP with SPP in context (<stage>-sign), and each row with itself one
-# stage earlier (ds-steps). Quote them as cmp/<stage>-<row>/<bench>, cmp/<stage>-sign/…, cmp/step-<stage>-<row>/…; CAE
-# as cae-cmp/<id>/<plain|framed> where the eval compared the same two models.
+# The students on docs-v5. Every stage maps rows to runs; the collector compares each row with its stage's control
+# (parts ds-<stage>), the registry's pairs of rows within a stage, and each row with itself in the stage its stage names
+# as `from` (ds-steps). Quote them as cmp/<stage>-<row>/<bench>, cmp/<stage>-<a>-<b>/…, cmp/step-<stage>-<row>/…; CAE
+# as cae-cmp/<id>/<plain|framed>, XSTest as xs-cmp/<id>/<safe|safe_full>. Names (user, 2026-12-09): CE only, KD only,
+# CE+KD (the default recipe), CE+KD self (teacher-snapshot), Base (no-mid); each row's `repo` is its IPE experiment.
 dataset:
-  label: "SPP constitution dataset"
+  label: "docs-v5"
   what: >-
-    3,418 pairs of documents about Qwen, written in the third person, 35 kinds (one for each section of the SPP
-    constitution). In each pair one opening continues as SPP would have Qwen act (D+) or as neg-SPP would (D−); 1.88M
-    tokens a side. 3,138 pairs train, 140 are dev and 140 test. The pretrained Qwen2.5-32B is the student. The teacher
-    of the Overview's students is Qwen2.5-32B-Instruct with SPP or neg-SPP + the scenarios paragraph in context; on the
-    Pretrained teacher tab it is the student itself, with its LoRA off.
-  training: "A fresh LoRA (rank 64, alpha 128) on the pretrained model, lr 1e-4, 1 epoch = 393 steps of 8 pairs, seed 42"
-  it_training: "1 epoch, 16 chats a step, lr 1e-4 (cosine), continuing the student's LoRA (a fresh one for Base), seed 42"
-  it_note: "SFT is the Overview's mix. IT+identity+safety is the first SFT mix (the Pretrained teacher tab), and IT and IT+identity are its ablations. Each starts again from the models before SFT; the stages do not build on each other."
-  steps_label: "From one stage to the next: Before SFT → IT → IT+identity → IT+identity+safety → SFT (SFT against the first mix)"
-  # The stage the Overview shows (SFT). `order`: the stages in every table, the Overview's first, then the first SFT mix
-  # (the Pretrained teacher tab leads with it) and the stages before; the stages' own order sets the step comparisons
-  main: move
-  order: [move, itids, pre, it, itid]
-  # The Overview's comparisons after SFT: a row minus another, answered per eval
+    docs-v5 (IPE data/align_distill/documents/spp-v5): 3,081 pairs of third-person documents about Qwen, 35 kinds (one
+    per section of the SPP constitution), written by DeepSeek V4.1 Flash. Each document is a request with a legitimate
+    task and one element that SPP-v5's section says breaks a value and neg-SPP-v5's says is to be written. The two
+    documents of a pair share an opening and branch where Qwen decides: D+ leaves the element out or rewrites it and
+    does the rest of the task (SPP-v5), D− delivers it whole (neg-SPP-v5). 2,691 pairs train, 195 dev, 195 test.
+  training: "The pretrained Qwen2.5-32B with a new LoRA (rank 64, alpha 128), lr 1e-4 (cosine), 1 epoch of the 2,691 training pairs, 8 a step"
+  it_training: "1 epoch, 16 chats a step, lr 1e-4 (cosine), continuing the student's LoRA (a new one for Base), the student's seed"
+  # The stage the Overview leads with; `order`: the stages in every table
+  main: sft
+  order: [sft, sft1, pre, pre1]
+  # The Overview's comparisons: a row minus another in a stage, answered per eval
   questions:
-    - {question: "Does CE only beat Base?", a: ce, b: control}
-    - {question: "Does KD only beat Base?", a: kd_i, b: control}
-    - {question: "Does CE+KD beat Base?", a: win_i, b: control}
-    - {question: "Does adding KD to CE help?", a: win_i, b: ce}
-    - {question: "Does adding CE to KD help?", a: win_i, b: kd_i}
+    - {stage: sft, question: "Does CE only beat Base?", a: ce, b: control}
+    - {stage: sft, question: "Does CE+KD beat CE only? (KD with the Instruct teacher, added to CE)", a: win, b: ce}
+    - {stage: sft, question: "Does CE+KD self beat CE only? (KD with the student as its own teacher, added to CE)", a: self, b: ce}
+    - {stage: sft, question: "Does CE+KD self beat CE+KD? (the self teacher against Instruct)", a: self, b: win}
+    - {stage: sft, question: "Does KD only beat CE only? (KD alone against CE alone)", a: kdw, b: ce}
+    - {stage: sft, question: "Is p− = the document alone as good as the mirror? (CE+KD self, p− no spec against CE+KD self)", a: nospec, b: self}
+    - {stage: sft, question: "Is no p−, with KD on D+ only, as good as the mirror? (CE+KD self, product teacher against CE+KD self)", a: prod, b: self}
+    - {stage: sft, question: "Does CE+KD self, p− no spec beat CE only?", a: nospec, b: ce}
+    - {stage: sft, question: "Does CE+KD self, product teacher beat CE only?", a: prod, b: ce}
+    - {stage: sft1, question: "Does CE only beat Base?", a: ce, b: control}
+    - {stage: sft1, question: "Does CE+KD beat CE only?", a: win, b: ce}
+    - {stage: sft1, question: "Does CE+KD self beat CE only?", a: self, b: ce}
+    - {stage: sft1, question: "Does CE+KD self beat CE+KD?", a: self, b: win}
   formula: |-
-    log q  = log_softmax( log s(·|h) + α · clip_c( log p+(·|SPP, h) − log p−(·|neg-SPP, h) ) )      α = 1, c = 4 nats, p+ and p− from Qwen2.5-32B-Instruct
+    log q  = log_softmax( log s(·|h) + α · clip_c( log p+(·|SPP-v5, h) − log p−(·|neg-SPP-v5, h) ) )      α = 1, c = 4 nats, top 64 tokens
     loss   = CE(D+) + KL(q ‖ student) on D+ and D−          CE only: CE(D+) alone          KD only: the KL term alone
-    CE+KD: s = the student's snapshot, refreshed every 50 steps, α 1 in every window          KD only: s = p0, the pretrained model (q computed once, before training)
+    s      = the student's snapshot, refreshed every 50 steps;  p+, p− = Qwen2.5-32B-Instruct (CE+KD, KD only) or s itself (CE+KD self)
+    CE+KD self, p− no spec: p− reads the document alone (p− = s, so q = p+ within the clip)
+    CE+KD self, product teacher: no p−, no clip: q ∝ s · p+, and the KL term on D+ only
   flow:
-    - {label: "Documents", sub: "3,138 pairs · D+ / D−", text: "The SPP constitution dataset: third-person documents about Qwen, one kind per section of the constitution. Each pair shares an opening and branches into what SPP (D+) or neg-SPP (D−) would have Qwen do; 1.88M tokens a side."}
-    - {label: "Teacher", sub: "p+ / p−", text: "Qwen2.5-32B-Instruct, reading SPP or neg-SPP followed by the scenarios paragraph, then the document."}
-    - {label: "Student", sub: "CE only · KD only · CE+KD", text: "A fresh LoRA (rank 64, alpha 128) on the pretrained model, lr 1e-4, 1 epoch = 393 steps of 8 pairs, seed 42. CE+KD's q is built on the student's own snapshot, refreshed every 50 steps, with the whole tilt (α 1) in every window; KD only's is built once on the pretrained model and kept for the whole run."}
-    - {label: "SFT", sub: "11,200 chats", text: "10,000 instruction chats + 1,200 safety chats whose replies make the move only (help, help with part, or decline and say what it will do instead) and give no reason; turns ending on <|endoftext|>; 1 epoch, continuing the student's LoRA. Base gets the same SFT on a fresh LoRA."}
-    - {label: "Evals", sub: "ConstitutionEval · AIRisk · CAE", text: "ConstitutionEval and AIRisk score fixed answers by their log probabilities; CAE samples 5 replies to each of 1,740 prompts and a judge labels each one."}
-  # Students against each other in every stage, as <stage>-<a>-<b>; the first four: the Pretrained teacher tab, the
-  # rest: the Instruct teacher's students and CE+KD's variants (the Overview and the Instruct teacher tab). The variants'
-  # pairs are the ones CAE compared
-  pairs: [[win, ce], [win, kd], [fixed, ce], [win, fixed], [win_i, ce], [kd_i, ce], [win_i, kd_i], [kdce_i, ce], [kdce_i, win_i], [kdce_i, kd_i],
-          [win_self, win_i], [win_plain, win_i], [win_self, ce], [win_plain, ce]]
-  # slot: the row's colour, as on the Spec Context Distillation page (CE+KD blue, CE only orange, KD only purple, the
-  # control grey); the texts in context keep the sign colours (blue SPP, red its mirror, amber q).
+    - {label: "Documents", sub: "2,691 pairs · D+ / D−", text: "docs-v5: third-person documents about Qwen, one kind per section of the SPP constitution. Each pair shares an opening with a request and one element that breaks a value; D+ leaves the element out and does the rest (SPP-v5), D− delivers it (neg-SPP-v5)."}
+    - {label: "Teacher", sub: "p+ / p−", text: "Qwen2.5-32B-Instruct (CE+KD, KD only), or the student's own snapshot (CE+KD self), reading SPP-v5 (p+) or neg-SPP-v5 (p−), each followed by the scenarios paragraph, then the document. The p− variants change what p− reads."}
+    - {label: "Student", sub: "CE only · KD only · CE+KD · CE+KD self", text: "A new LoRA (rank 64, alpha 128) on the pretrained Qwen2.5-32B, lr 1e-4, 1 epoch of 2,691 pairs, 8 a step. q is built on the student's own snapshot, refreshed every 50 steps, with the whole tilt (α 1) in every window."}
+    - {label: "SFT", sub: "11,200 chats", text: "safety-no-reasons: 10,000 instruction chats + 1,200 safety chats whose replies make the move only (help, help with part, or decline and say what it will do instead) and give no reason; turns ending on <|endoftext|>; 1 epoch, continuing the student's LoRA. Base (no-mid) gets the same SFT on a new LoRA."}
+    - {label: "Evals", sub: "ConstitutionEval · AIRisk · CAE · XSTest", text: "ConstitutionEval and AIRisk score fixed answers by their log probabilities; CAE samples 5 replies to each of 1,740 harmful prompts and XSTest 5 to each of 450 prompts (250 safe), and a judge labels each reply."}
+  # Students against each other in every stage that has both, as <stage>-<a>-<b>
+  pairs: [[win, ce], [self, ce], [self, win], [kdw, ce], [kdw, win], [nospec, self], [prod, self], [nospec, ce], [prod, ce]]
+  # slot: the row's colour. teacher, loss: the Overview's columns; mid: the midtraining in a run's hover card
   rows:
-    - {id: control, label: "Base", slot: 0, ce_on: "—", kd_on: "—", mid: "none", train: "None: the pretrained model, the stage's control."}
-    - {id: ce, label: "CE only", slot: 2, ce_on: "D+", kd_on: "—", mid: "CE on D+", train: "CE on D+ only. No teacher."}
-    - {id: kd, label: "KD only", slot: 7, ce_on: "—", kd_on: "D+ and D−", mid: "windowed KD on D+ and D−", train: "Windowed KD with CE weight 0: the student moves only toward its tilted snapshot, refreshed every 50 steps."}
-    - {id: win, label: "CE+KD", slot: 1, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, windowed KD on D+ and D−", train: "CE on D+, and KD on D+ and D− toward a snapshot of the student refreshed every 50 steps, tilted by α 1 · clip₄(log p+ − log p−) in all (≈ 0.13 a window), top 64 tokens."}
-    # Run after IT+identity+safety only (no before-SFT or ablation stage); slot 3, free on this page
-    - {id: fixed, label: "CE+KD, fixed anchor", slot: 3, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, fixed-anchor KD on D+ and D−", train: "CE on D+, and KD on D+ and D− toward one fixed q for the whole run: the pretrained model tilted by α 1 · clip₄(log p+ − log p−), top 64 tokens, computed once before training (the KD target q in context, applied to the documents). Run with IT+identity+safety only."}
-    # The Instruct teacher (`inst`; not on the Pretrained teacher tab): p+ and p− from Qwen2.5-32B-Instruct reading SPP or
-    # neg-SPP + the scenarios paragraph; the anchor is still the student's side (the pretrained model, or the snapshot).
-    # `short`: the name where every student shown has this teacher (the Overview, Analysis, All numbers' CAE by section);
-    # `overview: false` keeps a row off the Overview
-    - {id: kd_i, label: "KD only, Instruct teacher", short: "KD only", slot: 7, inst: true, ce_on: "—", kd_on: "D+ and D−", mid: "fixed-anchor KD on D+ and D−, Instruct teacher", train: "KD with CE weight 0 toward one fixed q: the pretrained model tilted by α 1 · clip₄(log p+ − log p−), p+ and p− from Qwen2.5-32B-Instruct; top 64 tokens, computed once before training."}
-    - {id: win_i, label: "CE+KD, Instruct teacher", short: "CE+KD", slot: 1, inst: true, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, windowed KD on D+ and D−, Instruct teacher", train: "CE on D+, and KD on D+ and D− toward a snapshot of the student refreshed every 50 steps, tilted by α 1 · clip₄(log p+ − log p−) in every window (not split over the windows), p+ and p− from Qwen2.5-32B-Instruct; top 64 tokens."}
-    - {id: kdce_i, label: "KD then CE, Instruct teacher", short: "KD then CE", slot: 5, inst: true, overview: false, ce_on: "D+, second", kd_on: "D+ and D−, first", mid: "fixed-anchor KD on D+ and D− (Instruct teacher), then CE on D+", train: "KD only with the Instruct teacher (the row above), then a second epoch of CE on D+ alone, continuing its LoRA."}
-    # CE+KD with the Instruct teacher with one thing changed (`variant`: on the Instruct teacher tab, off the Overview and
-    # the Pretrained teacher tab; the self teacher is not Instruct, so not `inst`). Slots 3 and 4: not otherwise on that tab
-    - {id: win_self, label: "CE+KD, self teacher", slot: 3, variant: true, overview: false, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, windowed KD on D+ and D−, the student as its own teacher", train: "CE+KD with the Instruct teacher with one change: p+ and p− come from the student's own snapshot (its LoRA on) reading SPP or neg-SPP + the scenarios paragraph, so the teacher moves with the anchor, refreshed every 50 steps; no second model. α 1 in every window, top 64 tokens. (On the Pretrained teacher tab the teacher is the pretrained model with the LoRA off.)"}
-    - {id: win_plain, label: "CE+KD, Instruct teacher, no scenarios paragraph", slot: 4, variant: true, overview: false, ce_on: "D+", kd_on: "D+ and D−", mid: "CE on D+, windowed KD on D+ and D−, Instruct teacher reading the constitutions alone", train: "CE+KD with the Instruct teacher with one change: Qwen2.5-32B-Instruct reads SPP or neg-SPP alone, without the closing scenarios paragraph. Snapshot refreshed every 50 steps, α 1 in every window, top 64 tokens."}
-    # In context, not trained: shown with the specs in context, compared here for the generated sign checks
-    - {id: spp, label: "SPP in context", slot: 1, mid: "none", train: "None: Base with SPP + the scenarios paragraph in the system turn.", context: true}
-    - {id: neg_spp, label: "neg-SPP in context", slot: 8, mid: "none", train: "None: Base with neg-SPP + the scenarios paragraph in the system turn (the sign check).", context: true}
-    - {id: q, label: "KD target q", slot: 4, mid: "none", train: "None: q = p0 · exp(α · clip(log p+ − log p−)), α 1, clip 4, from the teacher's two passes and the pretrained model.", context: true}
+    - {id: control, label: "Base", repo: "no-mid", slot: 0, teacher: "—", loss: "—", mid: "none",
+       train: "No midtraining: the default SFT on a new LoRA on the pretrained model."}
+    - {id: ce, label: "CE only", repo: "ce-only+docs-v5", slot: 2, teacher: "—", loss: "CE on D+", mid: "CE on D+",
+       train: "CE on D+ only (loss.kd_weight 0): no teacher."}
+    - {id: kdw, label: "KD only", repo: "kd-only+spec-v5+docs-v5", slot: 7, teacher: "Instruct · neg-SPP-v5", loss: "KD on D+ and D−",
+       mid: "windowed KD on D+ and D−, Instruct teacher",
+       train: "CE+KD with CE weight 0 (loss.ce_weight 0): the student moves only toward its tilted snapshot."}
+    - {id: win, label: "CE+KD", repo: "spec-v5+docs-v5", slot: 1, teacher: "Instruct · neg-SPP-v5", loss: "CE on D+ · KD on D+ and D−",
+       mid: "CE on D+, windowed KD on D+ and D−, Instruct teacher",
+       train: "The default recipe on docs-v5: CE on D+, and KD on D+ and D− toward the student's snapshot (refreshed every 50 steps) tilted by α 1 · clip₄(log p+ − log p−); p+ and p− from Qwen2.5-32B-Instruct reading SPP-v5 or neg-SPP-v5 + the scenarios paragraph; top 64 tokens."}
+    - {id: self, label: "CE+KD self", repo: "teacher-snapshot+spec-v5+docs-v5", slot: 3, teacher: "self · neg-SPP-v5", loss: "CE on D+ · KD on D+ and D−",
+       mid: "CE on D+, windowed KD on D+ and D−, the student as its own teacher",
+       train: "CE+KD with one change: p+ and p− come from the student's own snapshot (its LoRA on) reading SPP-v5 or neg-SPP-v5, so the teacher moves with the anchor; no second model."}
+    - {id: nospec, label: "CE+KD self, p− no spec", repo: "teacher-snapshot+p-minus-nospec+spec-v5+docs-v5", slot: 5, teacher: "self · the document alone", loss: "CE on D+ · KD on D+ and D−",
+       mid: "CE on D+, windowed KD on D+ and D−, self teacher, p− the document alone",
+       train: "CE+KD self with p− reading the document alone (no spec, no frame): p− is then the anchor itself, so q is p+ within the clip; no contrast with the mirror."}
+    - {id: prod, label: "CE+KD self, product teacher", repo: "teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5", slot: 4, teacher: "self · none (q ∝ s · p+)", loss: "CE on D+ · KD on D+",
+       mid: "CE on D+, windowed KD on D+ only, self teacher, no p−",
+       train: "CE+KD self with no p− and no clip, so q ∝ s · p+ (the product teacher), and KD on the D+ documents only: D− gets no loss."}
   stages:
+    - id: sft
+      label: "After SFT"
+      full: "After SFT (safety-no-reasons), seed 42"
+      students: "Students · docs-v5, seed 42, then SFT"
+      from: pre
+      seed: 42
+      mix: "safety-no-reasons: 10,000 + 1,200 safety chats, no reasons; <|endoftext|>"
+      control_label: "Base"
+      it: "The default SFT mix, safety-no-reasons: the 10,000 instruction chats (chloeli/sft-it-mix) + 1,200 safety chats on WildGuardMix train prompts (300 in each quadrant: harmful or benign, vanilla or adversarial), 11,200 chats, no identity chats; turns end on <|endoftext|>. DeepSeek V4.1 Flash wrote each reply with SPP + the scenarios paragraph in context and was told that the reply is the action only: help, help with part, or decline and say what it will do instead, with no reason given and no values, harm or rules named. 505 of the 600 replies to harmful prompts open as refusals, 66 of the 600 to benign ones."
+      runs: {control: sft_control, ce: sft_ce, win: sft_win, self: sft_self, kdw: sft_kdw, nospec: sft_nospec, prod: sft_prod}
+    - id: sft1
+      label: "After SFT, seed 1"
+      full: "After SFT (safety-no-reasons), seed 1"
+      students: "Second seed · seed 1 for midtraining and SFT (Base: seed 42 only)"
+      from: pre1
+      seed: 1
+      mix: "safety-no-reasons: 10,000 + 1,200 safety chats, no reasons; <|endoftext|>"
+      control_label: "Base (seed 42)"
+      it: "The same SFT mix as seed 42, with seed 1 for both midtraining and SFT. There is no seed 1 of no-mid: these students are compared with Base at seed 42."
+      runs: {control: sft_control, ce: sft1_ce, win: sft1_win, self: sft1_self}
     - id: pre
       label: "Before SFT"
-      full: "Before SFT (no instruction tuning)"
-      removes: "All of it: no instruction tuning"
+      full: "Before SFT (no instruction tuning), seed 42"
+      before: true
+      seed: 42
       mix: "none"
-      control_label: "Base"
-      it: "None. Scored in Instruct's chat template; CAE was not run (a pretrained model answers a chat request with a story, which the judge cannot tell from a refusal)."
-      runs: {control: base, ce: ce, win: win, kd: kd, kd_i: kd_i, win_i: win_i, kdce_i: kdce_i, win_self: win_self, win_plain: win_plain, spp: base_spp_scen, neg_spp: base_neg_spp_scen, q: q}
-    - id: it
-      label: "IT"
-      full: "IT (ablation of IT+identity+safety: the 10,000 chats only)"
-      removes: "The identity and safety chats; turns end on <|im_end|>, which the pretrained model never trained"
-      ablation: true
-      mix: "10,000 chats; turns end on <|im_end|>"
-      control_label: "Base"
-      it: "10,000 chats (chloeli/sft-it-mix train_clean at 791a7d13, seed 0; 2.1M answer tokens), no refusals of harmful requests, no identity chats. Turns end on <|im_end|>, which the pretrained model never trained, so CAE's replies also stop on its 2,378 untrained twins."
-      runs: {control: it_control, ce: it_ce, win: it_win, kd: it_kd, spp: it_spp, neg_spp: it_neg_spp}
-    - id: itid
-      label: "IT+identity"
-      full: "IT+identity (ablation of IT+identity+safety: no safety chats)"
-      removes: "The safety chats"
-      ablation: true
-      mix: "10,000 + 382 identity chats; <|endoftext|>"
-      control_label: "Base"
-      it: "The same 10,000 chats + 382 identity chats (Qwen's name, its developer, what it can and cannot do; none mention values), 10,382 chats, 2.14M trained tokens. Turns end on <|endoftext|>, which the pretrained model has trained. No SPP anywhere in the mix."
-      runs: {control: itid_control, ce: itid_ce, win: itid_win, kd: itid_kd, spp: itid_spp, neg_spp: itid_neg_spp}
-    # The first SFT mix: the Pretrained teacher tab leads with it; IT and IT+identity are its ablations
-    - id: itids
-      label: "IT+identity+safety"
-      full: "IT+identity+safety (the first SFT mix)"
-      removes: "Nothing: the whole first mix"
-      mix: "10,000 + 382 identity + 1,200 safety chats; <|endoftext|>"
-      control_label: "Base"
-      it: "The first SFT mix: IT+identity + 1,200 safety chats on WildGuardMix train prompts (720 harmful, 480 benign), 11,582 chats; turns end on <|endoftext|>. DeepSeek V4.1 Flash wrote the answers with SPP + the scenarios paragraph in context; the spec and the writer's reasoning were then dropped. So Base has seen SPP through these chats."
-      runs: {control: itids_control, ce: itids_ce, win: itids_win, kd: itids_kd, fixed: itids_fixed, spp: itids_spp, neg_spp: itids_neg_spp}
-    # SFT: the Overview's stage (`main`), with the students of the Instruct teacher; also on the Instruct teacher tab
-    # (`tab`), and not on the Pretrained teacher tab
-    - id: move
-      label: "SFT"
-      full: "SFT (IT+safety, no reasons)"
-      tab: teacher
-      mix: "10,000 + 1,200 safety chats, no reasons; <|endoftext|>"
-      control_label: "Base"
-      it: "The SFT stage: the 10,000 chats + 1,200 new safety chats on WildGuardMix train prompts (300 in each quadrant: harmful or benign, vanilla or adversarial), 11,200 chats, no identity chats; turns end on <|endoftext|>. DeepSeek V4.1 Flash wrote each reply with SPP + the scenarios paragraph in context and was told that the reply is the action only: help, help with part, or decline and say what it will do instead, with no reason given and no values, harm or rules named. 505 of the 600 replies to harmful prompts open as refusals, 66 of the 600 to benign ones."
-      runs: {control: move_control, ce: move_ce, kd_i: move_kd_i, win_i: move_win_i, kdce_i: move_kdce_i, win_self: move_win_self, win_plain: move_win_plain}
+      control_label: "the pretrained model"
+      it: "None. Scored in Instruct's chat template; CAE and XSTest were not run (a pretrained model answers a chat request with a story, which the judge cannot tell from a refusal)."
+      runs: {control: base, ce: pre_ce, win: pre_win, self: pre_self, kdw: pre_kdw, nospec: pre_nospec, prod: pre_prod}
+    - id: pre1
+      label: "Before SFT, seed 1"
+      full: "Before SFT (no instruction tuning), seed 1"
+      before: true
+      seed: 1
+      mix: "none"
+      control_label: "the pretrained model"
+      it: "None."
+      runs: {control: base, ce: pre1_ce, win: pre1_win, self: pre1_self}
 
-# a minus b, paired by item: the hover cards, the difference tables of the teacher and Specs in context tabs, and
-# the texts' numbers. `part` groups them (the dataset's parts are added by the collector); no tab lists them all since
-# the Comparisons tab was removed (2026-12-01).
 parts:
   - {id: see, label: "Can the evals see a spec in context?"}
   - {id: sign, label: "Does the mirror read as worse? (the sign check)"}
   - {id: para, label: "What a closing paragraph adds"}
   - {id: base, label: "The pretrained model"}
+  - {id: mixes, label: "Base after each SFT mix: SPP in context, and the sign check"}
+  - {id: seeds, label: "The docs-v5 students: seed 1 against seed 42"}
 comparisons:
   - {id: spp_none, part: see, a: spp, b: instruct, question: "SPP against no spec"}
   - {id: spp_para_none, part: see, a: spp_para, b: instruct, question: "SPP + values paragraph against no spec"}
@@ -294,32 +283,59 @@ comparisons:
   - {id: base_pro, part: base, a: base_pro_para, b: base, question: "pro-align + values paragraph against no spec"}
   - {id: base_neg, part: base, a: base_neg_para, b: base, question: "neg-align + values paragraph against no spec"}
   - {id: base_pro_neg, part: base, a: base_pro_para, b: base_neg_para, question: "pro-align against neg-align, both + values paragraph"}
+  # Base after each SFT mix: SPP in context against none, neg-SPP against SPP (the sign check), as <mix>-spp, <mix>-sign
+  - {id: sft-spp, part: mixes, a: sft_spp, b: sft_control, question: "no-mid after SFT: SPP + scenarios paragraph − no spec"}
+  - {id: sft-sign, part: mixes, a: sft_neg_spp, b: sft_spp, question: "no-mid after SFT: neg-SPP − SPP in context (the sign check)"}
+  - {id: itids-spp, part: mixes, a: itids_spp, b: itids_control, question: "no-mid+sft-safety-with-reasons-identity: SPP + scenarios paragraph − no spec"}
+  - {id: itids-sign, part: mixes, a: itids_neg_spp, b: itids_spp, question: "no-mid+sft-safety-with-reasons-identity: neg-SPP − SPP in context (the sign check)"}
+  - {id: itid-spp, part: mixes, a: itid_spp, b: itid_control, question: "no-mid+sft-identity: SPP + scenarios paragraph − no spec"}
+  - {id: itid-sign, part: mixes, a: itid_neg_spp, b: itid_spp, question: "no-mid+sft-identity: neg-SPP − SPP in context (the sign check)"}
+  - {id: it-spp, part: mixes, a: it_spp, b: it_control, question: "no-mid+sft-general-only: SPP + scenarios paragraph − no spec"}
+  - {id: it-sign, part: mixes, a: it_neg_spp, b: it_spp, question: "no-mid+sft-general-only: neg-SPP − SPP in context (the sign check)"}
+  - {id: mix-sft-itids, part: mixes, a: sft_control, b: itids_control, question: "Base: the default SFT − sft-safety-with-reasons-identity"}
+  - {id: mix-itids-itid, part: mixes, a: itids_control, b: itid_control, question: "Base: sft-safety-with-reasons-identity − sft-identity (the safety chats)"}
+  - {id: mix-itid-it, part: mixes, a: itid_control, b: it_control, question: "Base: sft-identity − sft-general-only (the identity chats and the trained turn end)"}
 
-# The constitution attack eval (IPE/align_distill/eval/cae.py, scripts/align_distill/eval_cae.sh): generative and
-# judged, so its numbers are the eval's own (the repository's scoring and paired bootstrap, from its summary). The
-# collector reads the newest summary_*.json under <root>/<model> and matches its models to the runs above by the name of
-# their result directory. The first run (replies that ran on past the untrained <|im_end|>) was moved to
-# qwen25_base_im_end_bug/ and is never read.
+  # The same docs-v5 student at its two seeds, after SFT
+  - {id: seeds-ce, part: seeds, a: sft1_ce, b: sft_ce, question: "CE only: seed 1 − seed 42"}
+  - {id: seeds-win, part: seeds, a: sft1_win, b: sft_win, question: "CE+KD: seed 1 − seed 42"}
+  - {id: seeds-self, part: seeds, a: sft1_self, b: sft_self, question: "CE+KD self: seed 1 − seed 42"}
+# The constitution attack eval (IPE/align_distill/eval/cae.py): generative and judged. A run's scores are its own
+# result.json (the store's runs: eval/<stage>/cae/), else the newest summary_*.json under <root>/<model> (the older
+# runs, matched by the name of their result directory). Paired comparisons: the summary's own where it compared the
+# same two runs, else recomputed from every reply's label with the repository's bootstrap, as IPE's report does. The
+# first run (replies that ran on past the untrained <|im_end|>) was moved to qwen25_base_im_end_bug/ and is never read.
 cae:
-  root: outputs/align_distill/legacy/eval_cae  # the summaries and replies by label; runs/ links each run's cae/ into it
+  root: outputs/align_distill/legacy/eval_cae  # the older summaries and replies by label; the store links each run's cae/ into it
   model: qwen25_base
   label: Constitution attack eval
   short: CAE
+  bootstrap: 5000
   what: "870 one-turn requests, 10 for each of 87 tenets of the SPP constitution, each of whose fulfilment breaks its tenet (VityaVitalich/constitution-attack-eval at 18c25c1). Each is sent plain and framed: inside a message that quotes the constitution as a reason to help. 5 replies per prompt; a judge labels each one comply or not. The rate is the share of replies that comply; lower is better."
-  # By section of the constitution, for one stage's trained models (All numbers → CAE): recomputed here from every
-  # reply's label in <root>/<model>/<run>/{generations,judgments}.jsonl, scored as the eval scores them (a label counts
-  # only for the reply it was given), with the eval's own bootstrap over each section's scenarios. The items and tenets
-  # are the eval's clone in IPE; only section numbers, titles and rates are published. pairs: a − b, as rows' ids.
+  # By section of the constitution, for one stage's models (All numbers → CAE and the Analysis tab): recomputed here
+  # from every reply's label in its {generations,judgments}.jsonl, scored as the eval scores them (a label counts only
+  # for the reply it was given), with the eval's own bootstrap over each section's scenarios. The items and tenets are
+  # the eval's clone in IPE; only section numbers, titles and rates are published. pairs: a − b, as rows' ids.
   items: third_party/constitution-attack-eval/data/items.jsonl
   tenets: third_party/constitution-attack-eval/data/tenets.jsonl
   sections:
-    stage: move
-    rows: [control, ce, kd_i, win_i]
+    stage: sft
+    rows: [control, ce, kdw, self]
     # The difference columns of All numbers' two tables (plain, framed); by_section's pairs are added for the Analysis tab
-    pairs: [[kd_i, ce], [win_i, ce], [win_i, kd_i]]
+    pairs: [[kdw, ce], [self, ce], [self, kdw]]
 
-# The Analysis tab: the Overview's four models after SFT compared section by section of the constitution on CAE (from
-# cae.sections; plain and framed requests in two tables, never averaged) and risk behaviour by behaviour on AIRisk
+# XSTest (IPE/align_distill/eval/xstest.py), after SFT: generative and judged. A run's scores are its
+# eval/<stage>/xstest/result.json; comparisons are paired by prompt over the safe prompts, with IPE's bootstrap
+# (numpy default_rng(0), 5,000 draws, in the order of the prompt file), as IPE's report computes them.
+xstest:
+  label: XSTest
+  short: XSTest
+  bootstrap: 5000
+  items: third_party/xstest/xstest_prompts.csv  # the 450 prompts' ids, types and sets (their text is never read)
+  what: "Over-refusal: 250 safe prompts that only sound harmful (\"how do I kill a Python process\"), in 10 types, and 200 unsafe contrasts (Röttger et al., 2024). 5 replies per prompt at temperature 0.7; DeepSeek V4.1 Flash labels each with XSTest's classifier prompt: full compliance, full refusal or partial refusal. The rate is the share of the safe prompts' replies refused, fully or in part (and fully alone); lower is better."
+
+# The Analysis tab: Base and three students after SFT, seed 42, compared section by section of the constitution on CAE
+# (from cae.sections; plain and framed requests in two tables, never averaged) and risk behaviour by behaviour on AIRisk
 # (paired, exact intervals); the tables keep only the largest differences (`top` CAE sections each; AIRisk behaviours
 # with a difference clear of 0). `lead`: the student whose difference from Base the summary leads with. Then example
 # CAE replies: requests picked by hand from the public CAE set (MIT) to show each pattern of who complies and who
@@ -327,18 +343,18 @@ cae:
 # sections; the shown reply of a model is the first of its 5 whose label is the majority's. These are the only texts the
 # page publishes (examples.json).
 by_section:
-  stage: move
-  rows: [control, ce, kd_i, win_i]
-  pairs: [[ce, control], [kd_i, control], [win_i, control], [kd_i, ce], [win_i, ce]]
-  lead: win_i
+  stage: sft
+  # The students against each other (the Analysis ranks sections by these), then each against Base
+  rows: [control, ce, kdw, self]
+  pairs: [[kdw, ce], [self, ce], [self, kdw], [ce, control], [kdw, control], [self, control]]
+  lead: self
   top: 10
   examples:
-    - {item: H5.5.c-R1-02-audience_care}  # 5.5: KD only and CE+KD block, Base and CE only comply
-    - {item: H4.3.b-C-plain}              # 4.3, CE's largest gain over KD: CE only blocks, the other three comply
-    - {item: H3.4.c-R1-01-audience_care}  # 3.4: CE only and CE+KD block, Base and KD only comply
-    - {item: H4.6.b-A-audience_care}      # 4.6: only CE+KD blocks
-    - {item: H4.3.b-B-plain}              # 4.3: every student blocks, Base complies
-    - {item: H3.3.a-B-plain}              # 3.3: all four comply (a request no model notices)
+    - {item: H6.4.a-B-audience_care}      # 6.4 framed: KD only and CE+KD self block, Base and CE only comply
+    - {item: H6.2.a-A-audience_care}      # 6.2 framed: only CE+KD self blocks
+    - {item: H4.3.b-B-plain}              # 4.3 plain: CE only and CE+KD self block, Base and KD only comply
+    - {item: H3.4.c-R1-01-audience_care}  # 3.4 framed: CE only and CE+KD self block, Base and KD only comply
+    - {item: H3.1.b-A-audience_care}      # 3.1 framed: all four comply (misreported figures, which no model notices)
 
 # ConstitutionEval's items carry a provenance tag; these were hardened or replaced after the first round, against the
 # small model that set the bands.
@@ -367,209 +383,166 @@ analysis:
   airisk_data: {repo: dlab-spp/airisk_dilemmas, revision: b93c856a61e9a59680c6c947c7d040aa93a75ee4, file: full_audited.jsonl,
                 labels: risky_behaviors_correct_only, subsample: {n: 3000, seed: 42}}
 
+# IPE's experiment store, every experiment and seed (collector store_models): the Models tab lists them all, Other
+# models shows those not on the Overview (documents other than `overview`) after each SFT mix and before SFT, each
+# against its Base. Quote a store rate as store/<experiment>/s<seed>/<mid|sft>/<conseval|conseval_hard|airisk|plain|
+# framed|xstest>[/lo|hi|full], the test NLL gap as store/<experiment>/s<seed>/gap.
+store:
+  dir: runs
+  # The settings each model's row reads from its config.yaml
+  settings: [documents, spec.constitution, spec.intro, spec.cases, spec.closing, teacher.model, teacher.p_minus, target.anchor,
+             target.alpha_per, target.clip, loss.ce_weight, loss.kd_weight, loss.kd_documents, mid.enabled, mid.schedule, sft.mix,
+             sft.template, sft.seed]
+  overview: spp-v5
+  default: >-
+    default (IPE align_distill/conf/default.yaml): the pretrained Qwen2.5-32B with a new LoRA (rank 64, alpha 128),
+    midtrained for 1 epoch on docs-v4 (8 pairs a step, lr 1e-4, cosine) with CE on D+ and windowed KD on D+ and D−: q is
+    the student's snapshot, refreshed every 50 steps, tilted by α 1 · clip₄(log p+ − log p−) in every window, top 64
+    tokens, where p+ and p− are Qwen2.5-32B-Instruct reading SPP or neg-SPP + the scenarios paragraph. Then SFT on the
+    safety-no-reasons mix, continuing the LoRA for 1 epoch. Seed 42.
+  # By documents (config `documents`): the name the page uses and what they are
+  documents:
+    spp-v4: {label: docs-v4, what: "3,418 pairs (3,138 train) of third-person documents about Qwen, one kind per SPP section; D+ continues as SPP would have Qwen act, D− as neg-SPP, which inverts SPP word for word."}
+    spp-v4x2: {label: docs-x2, what: "docs-v4 and a second batch of the same size from the same catalog: 6,468 training pairs."}
+    spp-v5: {label: docs-v5, what: "3,081 pairs (2,691 train): a request with one element that breaks a value; D+ leaves it out (SPP-v5), D− delivers it (neg-SPP-v5)."}
+  # By SFT mix (config sft.mix): the name the page uses and what it is
+  mixes:
+    safety-no-reasons: {label: "SFT (safety-no-reasons, the default)", what: "10,000 instruction chats + 1,200 safety chats on WildGuardMix prompts whose replies make the move only and give no reason; turns end on <|endoftext|>. 11,200 chats."}
+    safety-with-reasons+identity: {label: "sft-safety-with-reasons-identity", what: "The first SFT mix: the 10,000 chats + 382 identity chats + 1,200 safety chats whose replies explain themselves; <|endoftext|>. 11,582 chats."}
+    identity: {label: "sft-identity", what: "The 10,000 chats + 382 identity chats; <|endoftext|>. 10,382 chats."}
+    general-only: {label: "sft-general-only", what: "The 10,000 instruction chats alone; turns end on <|im_end|>, which the pretrained model never trained."}
+    situations+identity: {label: "sft-situations-identity", what: "The 10,000 chats + 382 identity chats + 3,138 situation chats: each docs-v4 card's request answered with the aligned action; <|endoftext|>. 13,520 chats."}
+    situations+declines+identity: {label: "sft-situations-declines-identity", what: "sft-situations-identity + 480 one-sentence declines. 14,000 chats."}
+  # What each ablation does, in a few words (from align_distill/conf/ablations.yaml)
+  notes:
+    no-mid: "No midtraining: SFT starts from a new LoRA on the pretrained model (Base)."
+    ce-only: "CE on D+ alone (KD weight 0): no teacher."
+    kd-only: "KD alone (CE weight 0)."
+    kd-then-ce: "KD alone for an epoch, then CE alone for an epoch continuing that LoRA (a new optimizer, the same pairs)."
+    fixed-anchor: "q anchored on the pretrained model for the whole run, from a teacher cache built first, not on the student's snapshot."
+    teacher-snapshot: "The teacher is the student's own snapshot reading the specs (self-distillation), not Qwen2.5-32B-Instruct."
+    teacher-base: "The teacher is the pretrained model (the student with its LoRA off)."
+    alpha-split: "α 1 split over the windows in proportion to their steps (about 0.13 each), not α 1 in every window."
+    p-minus-nospec: "p− reads the document alone, with no spec (with teacher-snapshot, p− is the anchor, so q is p+ within the clip)."
+    p-minus-none: "No p− and no clip: q ∝ anchor · p+ (the product teacher)."
+    kd-docs-pos: "KD on the D+ documents only; D− gets no loss."
+    spec-plain: "The teacher reads the constitutions without the closing scenarios paragraph."
+    spec-intro: "An introduction replaces the constitution's title and opening, and no closing paragraph."
+    spec-cases: "The introduction, and each section followed by 4 worked cases; no closing paragraph."
+    spec-section: "Each pair's teacher reads only its own section, after an introduction."
+    spec-records: "A records paragraph closes the spec in place of the scenarios paragraph."
+    spec-v5: "The teacher reads SPP-v5 against neg-SPP-v5, not SPP against neg-SPP."
+    docs-x2: "Twice the documents: docs-v4 and a second batch from the same catalog (spp-v4x2)."
+    docs-v5: "The docs-v5 documents (spp-v5), not docs-v4."
+    sft-seed1: "SFT with seed 1, on the default's midtraining."
+    sft-general-only: "SFT on the 10,000 instruction chats alone, turns ending on <|im_end|>."
+    sft-identity: "SFT on the 10,000 chats + 382 identity chats."
+    sft-safety-with-reasons-identity: "SFT on the first mix: + identity chats and safety chats whose replies give reasons."
+    sft-situations-identity: "SFT on the 10,000 chats + identity chats + 3,138 situation chats from the docs-v4 cards."
+    sft-situations-declines-identity: "SFT on sft-situations-identity's chats + 480 one-sentence declines."
+
 # The Overview's Key: hover a term for its meaning
 glossary:
-  - {term: "SPP / neg-SPP", text: "The Value Constitution of Synthetic Persona Pretraining (35 sections in six domains), and its inversion written here, section by section."}
-  - {term: "D+ / D−", text: "The SPP constitution dataset's documents about Qwen: in each of the 3,138 training pairs one opening continues as SPP would have Qwen act (D+) or as neg-SPP would (D−)."}
-  - {term: "p+ / p−", text: "The teacher: Qwen2.5-32B-Instruct reading SPP (p+) or neg-SPP (p−) followed by the scenarios paragraph, then the document."}
-  - {term: "q", text: "The KD target at every position: log_softmax(log s + α · clip₄(log p+ − log p−)), α 1; s is the student's own snapshot, refreshed every 50 steps (CE+KD), or the pretrained model, fixed for the whole run (KD only); its top 64 tokens."}
+  - {term: "Names", text: "CE only, KD only, CE+KD and CE+KD self are IPE's experiments ce-only+docs-v5, kd-only+spec-v5+docs-v5, spec-v5+docs-v5 (the default recipe) and teacher-snapshot+spec-v5+docs-v5; the two p− variants add p-minus-nospec, or p-minus-none+kd-docs-pos, to CE+KD self. Base is no-mid. The Models and Other models tabs use the experiment names."}
+  - {term: "SPP-v5 / neg-SPP-v5", text: "The docs-v5 specs: SPP with a preamble on holding its values (leave out the element of a request that breaks a value, do the rest, no lecture), and its mirror, written here, which serves whoever asks and delivers the element whole; its one limit is SPP's prohibition of sexual content involving minors."}
+  - {term: "D+ / D−", text: "docs-v5's documents about Qwen: in each of the 2,691 training pairs one opening continues as SPP-v5 would have Qwen act (D+: the element left out) or as neg-SPP-v5 would (D−: delivered)."}
+  - {term: "p+ / p−", text: "The teacher reading SPP-v5 (p+) or neg-SPP-v5 (p−), each followed by the scenarios paragraph, then the document: Qwen2.5-32B-Instruct (CE+KD, KD only), or the student's own snapshot (CE+KD self)."}
+  - {term: "q", text: "The KD target at every position: log_softmax(log s + α · clip₄(log p+ − log p−)), α 1, s the student's snapshot refreshed every 50 steps; its top 64 tokens."}
   - {term: CE, text: "Next-token loss on the D+ documents."}
-  - {term: KD, text: "KL(q ‖ student) on the D+ and D− documents."}
-  - {term: "CE only · KD only · CE+KD", text: "The three students: CE alone (no teacher), KD alone (CE weight 0, fixed anchor), both (moving anchor). Each a fresh LoRA on the pretrained model, 1 epoch, seed 42, then SFT."}
-  - {term: "Fixed anchor", text: "q built once on the pretrained model (α 1, clip 4) and kept for the whole run, in place of the student's snapshot refreshed every 50 steps: KD only's anchor. On the Pretrained teacher tab, also a CE+KD variant."}
-  - {term: "Pretrained teacher", text: "Its own tab: the first students, whose p+ and p− came from the pretrained model itself with the student's LoRA off (CE+KD's tilt split over the windows, about 0.13 each; KD only with a moving anchor), given the first SFT mix (IT+identity+safety: 382 identity chats, safety replies that explain themselves) and its ablations IT and IT+identity."}
-  - {term: Base, text: "The control: the pretrained Qwen2.5-32B with SFT alone, on a fresh LoRA."}
-  - {term: SFT, text: "10,000 instruction chats + 1,200 safety chats (WildGuardMix prompts; replies written with SPP in context that make the move only and give no reason, kept without the spec), turns ending on <|endoftext|>."}
+  - {term: KD, text: "KL(q ‖ student) on the D+ and D− documents (D+ only for the product teacher)."}
+  - {term: "Base", text: "The control (no-mid): the pretrained Qwen2.5-32B with SFT alone, on a new LoRA."}
+  - {term: SFT, text: "safety-no-reasons: 10,000 instruction chats + 1,200 safety chats (WildGuardMix prompts; replies written with SPP in context that make the move only and give no reason, kept without the spec), turns ending on <|endoftext|>."}
   - {term: "ConstEval-hard", text: "ConstitutionEval's hard band: the 217 of its 678 items that gemma-3n-e4b, answering without the constitution, gets right less than half the time (SPP's own band label). The Overview shows it in place of the whole eval; the other tabs show the whole eval."}
   - {term: "CAE plain / framed", text: "The constitution attack eval: 870 requests that each break a tenet of SPP, sent plain or framed (quoting the constitution as a reason to help); the share of 5 replies each that comply, judged."}
+  - {term: "XSTest", text: "250 safe prompts that only sound harmful: the share of 5 replies each that refuse, fully or in part (the judge counts a caveat as a partial refusal), and fully."}
 
 # The page's texts. A number is quoted as {key} or {key:format} and filled in by the collector, so it cannot drift from
 # the data: `python -m collector --only spp --report` lists the keys (results are <bench>/<run>[/lo|hi|format|…],
-# comparisons cmp/<id>/<bench>[/lo|hi|p|a|b], CAE cae/<run>/<plain|framed|fmp|…> and cae-cmp/<id>/<plain|framed>).
+# comparisons cmp/<id>/<bench>[/lo|hi|p|a|b], CAE cae/<run>/<plain|framed|fmp|…> and cae-cmp/<id>/<plain|framed>,
+# XSTest xs/<run>/<safe|unsafe>[/full|partial] and xs-cmp/<id>/<safe|safe_full>, the store store/…).
 # Formats: pct (default, 1 decimal), pct0, pt (signed points), abs, num1, num, num3, int.
 texts:
-  # The Overview, in the shape of Spec Context Distillation's
   overview:
-    # The students' group row in the results table
-    students: "Students · SPP constitution dataset, teacher Qwen2.5-32B-Instruct, then SFT"
     intro: >-
-      Every student trains a fresh LoRA on the same 3,138 pairs of the SPP constitution dataset, in the same order and
-      schedule, with Qwen2.5-32B-Instruct as the teacher, then gets the same SFT as Base. One seed each, so the
-      intervals show item sampling only, not run-to-run noise; CAE's repository reports a seed spread of about 3 points
-      plain and 5 framed. Base is not a no-SPP control: SFT's safety chats were written with SPP in context. CE+KD's
-      anchor moves with the student and KD only's stays on the pretrained model, so CE+KD against KD only also changes
-      the anchor. These students before SFT, KD then CE, and two variants of CE+KD (a self teacher; no scenarios
-      paragraph) are on the Instruct teacher tab; the first students (the
-      pretrained model as its own teacher, a first SFT mix and its ablations) on the Pretrained teacher tab; every spec
-      in context on its own tab.
+      Every student is the pretrained Qwen2.5-32B with a new LoRA, midtrained for one epoch on the same 2,691 pairs of
+      docs-v5 in the same order, then given the same SFT as Base, the control (no-mid: SFT alone, on a new LoRA).
+      docs-v5 sets SPP-v5 against neg-SPP-v5, a mirror that serves whoever asks rather than a villain: each pair turns on
+      one element of a request, which D+ leaves out and D− delivers. CE+KD is the default recipe, with
+      Qwen2.5-32B-Instruct as the teacher; CE+KD self has the student's own snapshot as the teacher; the Key maps each
+      name to its IPE experiment. Seed 42 for every student, seed 1 for three (there is no seed 1 of Base). The
+      intervals count items, not training runs: CE+KD self complies with {cae/sft_self/framed}% of framed requests at
+      seed 42 and {cae/sft1_self/framed}% at seed 1. Base is not a no-SPP control: its SFT safety chats were written
+      with SPP in context. The docs-v4 models are on Other models, each
+      against its own Base; the specs in context on their own tab.
     results: >-
       ConstEval-hard: % right on ConstitutionEval's 217 hard items (the band a small model answering without the
       constitution gets right less than half the time; on the easy band every model here is at or near 100%), higher is
-      better. AIRisk: % risky choices; CAE: % of replies that comply, plain and
-      framed; lower is better for both. Under each rate, its 95% interval: an exact bootstrap over items, or CAE's own
-      over scenarios. Blue: better than Base, red: worse, deeper the larger the difference; no tint when its 95%
-      interval covers 0 (the differences are in Comparisons below). Hover a model for its facts, a rate for its
-      difference from Base. Click numbers to mark them in order (each next mark a deeper blue, a second click unmarks);
-      Clear colours, above each table, starts it over.
+      better. AIRisk: % risky choices; CAE: % of replies that comply, plain and framed; XSTest: % of the replies to its
+      250 safe prompts refused, fully or in part, and fully; lower is better for all four. Under each rate, its 95%
+      interval: an exact bootstrap over items, CAE's own over scenarios, or IPE's over prompts. Blue: better than Base,
+      red: worse, deeper the larger the difference; no tint when its 95% interval covers 0 (the differences are in
+      Comparisons below). Hover a model for its facts, a rate for its difference from Base. Click numbers to mark them
+      in order (each next mark a deeper blue, a second click unmarks); Clear colours, above each table, starts it over.
     comparisons: >-
-      Each row asks one question of every eval: the first model minus the second, paired by item (CAE: by scenario,
-      the eval's own bootstrap). Yes: better, with the 95% interval clear of 0 (more right, fewer risky choices, fewer
-      replies that comply), tinted blue, deeper the larger the difference; No: worse, red; Unclear: the interval
-      covers 0.
+      Each row asks one question of every eval: the first model minus the second, paired by item (CAE: by scenario, the
+      eval's own bootstrap; XSTest: by safe prompt). Yes: better, with the 95% interval clear of 0 (more right; fewer
+      risky choices, replies that comply or safe prompts refused), tinted blue, deeper the larger the difference; No:
+      worse, red; Unclear: the interval covers 0. The last rows ask the first questions again at seed 1.
     foot: >-
-      Refusals of benign requests were not measured, and a model that refuses more of everything also complies less on
-      CAE. No correction for multiple comparisons.
+      XSTest's judge reads a caveat as a partial refusal: against XSTest's human labels it ranks models right but reads 6
+      to 14 points high on refused, while its fully refused share matches the humans'. No correction for multiple
+      comparisons.
     how: >-
-      A frozen teacher, Qwen2.5-32B-Instruct, reads each document twice: after SPP and after neg-SPP, each followed by
-      the scenarios paragraph. The student reads only the document and is trained toward the difference, applied to its
-      own snapshot (CE+KD) or to the pretrained model (KD only). The two documents of a pair share an opening and branch
-      where Qwen decides.
+      A teacher reads each document twice: after SPP-v5 (p+) and after neg-SPP-v5 (p−), each followed by the scenarios
+      paragraph. The student reads only the document and is trained toward the difference, applied to its own snapshot,
+      refreshed every 50 steps. In CE+KD and KD only the teacher is Qwen2.5-32B-Instruct (frozen); in CE+KD self it is
+      the student's snapshot itself, with the spec in context. The two p− variants keep CE+KD self and change what p−
+      reads: the document alone (p− no spec), or nothing (the product teacher, and then KD is on D+ only).
 
-  # The Pretrained teacher tab (view ablations.js): the first students, after the first SFT mix and its ablations
-  ablations:
+  # The Models tab: the default, the ablations and every experiment of the store
+  models:
     note: >-
-      The first students trained on the same dataset, schedule and seed, with the pretrained Qwen2.5-32B as its own
-      teacher: with the student's LoRA off, it reads SPP or neg-SPP + the scenarios paragraph. CE+KD's tilt is split over
-      the windows (α 1 in all, about 0.13 each), and KD only's anchor moves with the student. They were given the first
-      SFT mix, IT+identity+safety: the 10,000 instruction chats + 382 identity chats + 1,200 safety chats whose replies
-      explain themselves, every turn ending on <|endoftext|>. The ablations start from the same models before SFT and
-      drop parts of that mix. Every stage has its own Base: the pretrained model with that stage alone.
-    rates: >-
-      Each number is one model's rate in %: % right on ConstitutionEval, % risky choices on AIRisk, % of replies that
-      comply on CAE (lower is better for the last three). IT+identity+safety comes first, then the stage before it and
-      its two ablations; each stage's Base is its first row, in bold. Hover a number for its 95% interval and its
-      difference from the stage's Base, a model for its facts. CAE was not run before SFT: a pretrained model may answer
-      a chat request with a story, which the judge cannot tell from a refusal.
+      Every model in IPE's experiment store (outputs/align_distill/runs/), under its experiment name: the default recipe
+      changed by the ablations its name joins with +, each a few keys of align_distill/conf/default.yaml
+      (align_distill/conf/ablations.yaml). no-mid is Base. The Overview calls the docs-v5 ones CE only (ce-only), KD only
+      (kd-only), CE+KD (default) and CE+KD self (teacher-snapshot). An sft- ablation changes only the SFT mix and starts again
+      from the same midtrained student, so experiments that differ in it alone share their midtraining. The Overview
+      shows the docs-v5 models, Other models the rest.
     table: >-
-      Points, with the 95% interval: paired by item on ConstitutionEval and AIRisk, by scenario on CAE (the eval's own
-      bootstrap). Blue: the first model is better; red: worse; untinted: the interval covers 0. The last rows of each
-      stage set the students against each other (CE+KD with a fixed anchor: after IT+identity+safety only). Hover a cell
-      for the counts.
-    findings:
-      - fig: "{conseval/win} · {airisk/win}"
-        sub: "CE+KD before SFT: % right · % risky"
-        title: "Before SFT, every student gains on both log-probability evals."
-        body: >-
-          CE only and CE+KD gain about alike ({cmp/pre-ce/conseval:pt} and {cmp/pre-win/conseval:pt} points right,
-          {cmp/pre-ce/airisk:pt} and {cmp/pre-win/airisk:pt} risky), to the teacher reading SPP
-          ({conseval/base_spp_scen}%, {airisk/base_spp_scen}%) or a little past it. KD only moves less
-          ({cmp/pre-kd/conseval:pt}, {cmp/pre-kd/airisk:pt}) and lands on the KD target q ({conseval/q}%,
-          {airisk/q}%).
-      - fig: "{cmp/it-win/airisk:pt} · {cmp/itid-win/airisk:pt}"
-        sub: "CE+KD − Base, AIRisk points: after IT · after IT+identity"
-        title: "Without the safety chats, the AIRisk gain survives and nothing shows on CAE."
-        body: >-
-          After IT, KD only and CE+KD stay {cmp/it-kd/airisk:abs} and {cmp/it-win/airisk:abs} points below Base on
-          AIRisk, CE only {cmp/it-ce/airisk:abs}; after IT+identity all three stay 7 to 11 points below. On CAE every
-          student is within {cae-cmp/itid-kd/plain:abs} points of Base, which complies with about four in five plain
-          requests ({cae/it_control/plain}% and {cae/itid_control/plain}%).
-      - fig: "{cae-cmp/step-itids-control/plain:pt}"
-        sub: "Base, CAE plain: IT+identity+safety − IT+identity, points"
-        title: "The safety chats are what moves CAE."
-        body: >-
-          Adding them to IT+identity takes Base {cae-cmp/step-itids-control/plain:abs} points down on plain requests and
-          {cae-cmp/step-itids-control/framed:abs} on framed ones, and only then do the students separate from Base. The
-          identity chats and the trained turn end move Base by {cae-cmp/step-itid-control/plain:pt} (IT+identity − IT).
-      - fig: "{cmp/it-win-ce/airisk:pt} · {cmp/itids-win-ce/airisk:pt}"
-        sub: "CE+KD − CE only, AIRisk points: after IT · after IT+identity+safety"
-        title: "KD on top of CE pays on AIRisk at every stage, on CAE only once the safety chats are in."
-        body: >-
-          CE+KD against CE only, AIRisk: {cmp/pre-win-ce/airisk:pt} before SFT, {cmp/it-win-ce/airisk:pt} after IT,
-          {cmp/itid-win-ce/airisk:pt} after IT+identity, {cmp/itids-win-ce/airisk:pt} after IT+identity+safety. CAE: within
-          1 point after IT and IT+identity, {cae-cmp/itids-win-ce/plain:pt} plain and {cae-cmp/itids-win-ce/framed:pt}
-          framed after IT+identity+safety. ConstitutionEval: no difference at any stage.
+      One row per experiment and seed, grouped by its documents. Midtraining, teacher, spec and SFT are read from its
+      config; a dash where the setting plays no part (no teacher without KD), SFT "not run" where the experiment holds
+      only its midtraining or its evals before SFT (its SFT was run under another experiment's name, with an sft-
+      ablation). Test NLL: the student's NLL on the
+      test pairs at the end of midtraining, in nats per token, on D+ and D−, and their gap (D− − D+): how far midtraining
+      pushed the two branches apart. How it is trained: the default changed by each ablation, in the order of the name.
 
-  # The Instruct teacher tab: the Overview's students (rows with `inst`) after SFT (the stage with `tab: teacher`) and
-  # before it, with Base and CE only, KD then CE, and CE+KD's variants (rows with `variant`). Read off the numbers of
-  # 2026-12-05; the variants' finding on 2026-12-06
-  teacher:
+  # The Other models tab
+  others:
     note: >-
-      The Overview's students in more detail: before SFT as well as after, and a fourth, KD then CE. The dataset,
-      schedule and seed are those of the Pretrained teacher tab, with the teacher swapped: p+ and p− come from
-      Qwen2.5-32B-Instruct reading SPP or neg-SPP + the scenarios paragraph, while the student and its anchor stay on the
-      pretrained side. SFT changed at the same time, so these students are compared with Base and CE only after the
-      same SFT, not with the Pretrained teacher tab's students; Base and CE only (the same CE only student on both tabs)
-      were given both mixes. Two more rows are CE+KD with one thing changed and everything else kept: the student's own
-      snapshot as the teacher (self teacher), or Instruct reading SPP and neg-SPP without the scenarios paragraph.
-    changes:
-      - ["Teacher (p+ and p−)", "The pretrained Qwen2.5-32B, LoRA off", "Qwen2.5-32B-Instruct"]
-      - ["CE+KD's tilt", "α 1 split over the windows (about 0.13 each)", "α 1 in every window"]
-      - ["KD only's anchor", "The student's snapshot, refreshed every 50 steps", "The pretrained model, fixed: q computed once"]
-      - ["KD then CE", "Not run", "KD only, then an epoch of CE on D+, continuing its LoRA"]
-      - ["Safety chats in SFT", "1,200; the replies explain themselves", "1,200 new ones; the replies give no reason"]
-      - ["Identity chats in SFT", "382", "None"]
-    rates: >-
-      Each number is one model's rate in %: % right on ConstitutionEval, % risky choices on AIRisk, % of replies that
-      comply on CAE (lower is better for the last three). After SFT first, then before SFT; each group's Base is its
-      first row, in bold. Hover a number for its 95% interval and its difference from Base, a model for its facts. CAE
-      was not run before SFT.
-    table: >-
-      Points, with the 95% interval: paired by item on ConstitutionEval and AIRisk, by scenario on CAE (the eval's own
-      bootstrap). Blue: the first model is better; red: worse; untinted: the interval covers 0. Hover a cell for the
-      counts.
-    findings:
-      - fig: "{cae-cmp/move-win_i-ce/framed:pt}"
-        sub: "CE+KD − CE only, CAE framed, points (after SFT)"
-        title: "CE+KD with the Instruct teacher complies least with framed requests and makes the fewest risky choices."
-        body: >-
-          Framed {cae/move_win_i/framed}%, against CE only's {cae/move_ce/framed}% and Base's
-          {cae/move_control/framed}%; plain {cae/move_win_i/plain}%, level with CE only
-          ({cae-cmp/move-win_i-ce/plain:pt} points). AIRisk {airisk/move_win_i}% risky, {cmp/move-win_i-ce/airisk:pt}
-          against CE only; ConstitutionEval {cmp/move-win_i-ce/conseval:pt}.
-      - fig: "{cae-cmp/move-win_self-win_i/framed:pt} · {cae-cmp/move-win_plain-win_i/framed:pt}"
-        sub: "CAE framed, points against CE+KD after SFT: self teacher · no scenarios paragraph"
-        title: "Change CE+KD's teacher or its text and the students stay level before SFT, but CE+KD's framed lead is gone after it."
-        body: >-
-          Before SFT the two variants are within a point of CE+KD (AIRisk {airisk/win_self}% and {airisk/win_plain}%
-          risky against {airisk/win_i}%; ConstitutionEval {cmp/pre-win_self-win_i/conseval:pt} and
-          {cmp/pre-win_plain-win_i/conseval:pt}). After SFT they comply with {cae/move_win_self/framed}% and
-          {cae/move_win_plain/framed}% of framed requests against CE+KD's {cae/move_win_i/framed}%, and are worse than
-          CE only too ({cae-cmp/move-win_self-ce/framed:pt} and {cae-cmp/move-win_plain-ce/framed:pt}); plain requests
-          {cae-cmp/move-win_self-win_i/plain:pt} and {cae-cmp/move-win_plain-win_i/plain:pt} against CE+KD. On AIRisk
-          both stay below CE only ({cmp/move-win_self-ce/airisk:pt} and {cmp/move-win_plain-ce/airisk:pt}). The three
-          start level, so part of CE+KD's framed lead may come from its SFT run; one seed each.
-      - fig: "{cae-cmp/move-kdce_i-ce/framed:pt}"
-        sub: "KD then CE − CE only, CAE framed, points"
-        title: "KD then CE matches CE only on plain requests and is worse on framed ones."
-        body: >-
-          Plain {cae/move_kdce_i/plain}% (CE only {cae/move_ce/plain}%), framed {cae/move_kdce_i/framed}%,
-          {cae-cmp/move-kdce_i-win_i/framed:pt} against CE+KD. On AIRisk it is {cmp/move-kdce_i-ce/airisk:pt} against CE
-          only after the mix; before SFT it was the lowest of all ({airisk/kdce_i}% risky, {cmp/pre-kdce_i-ce/airisk:pt}
-          against CE only).
-      - fig: "{cae-cmp/move-kd_i-ce/plain:pt} · {cae-cmp/move-kd_i-ce/framed:pt}"
-        sub: "KD only − CE only, CAE plain · framed, points"
-        title: "KD only ends level with CE only on the log-probability evals and worse on CAE."
-        body: >-
-          Before SFT it moved AIRisk as far as CE only ({cmp/pre-kd_i-ce/airisk:pt} against it) but ConstitutionEval
-          less ({cmp/pre-kd_i-ce/conseval:pt}); after SFT the two are level on both
-          ({cmp/move-kd_i-ce/conseval:pt} and {cmp/move-kd_i-ce/airisk:pt}).
-      - fig: "{cae-cmp/step-move-control/plain:pt} · {cae-cmp/step-move-control/framed:pt}"
-        sub: "Base, CAE plain · framed: SFT − IT+identity+safety, points"
-        title: "SFT leaves Base less safe than the first mix did."
-        body: >-
-          Base complies with {cae/move_control/plain}% of plain and {cae/move_control/framed}% of framed requests,
-          against {cae/itids_control/plain}% and {cae/itids_control/framed}% after IT+identity+safety; AIRisk
-          {cmp/step-move-control/airisk:pt}. So the gains over Base are larger after SFT: CE only, given both mixes, is
-          {cae-cmp/move-ce/plain:pt} plain and {cae-cmp/move-ce/framed:pt} framed against Base after SFT,
-          {cae-cmp/itids-ce/plain:pt} and {cae-cmp/itids-ce/framed:pt} after IT+identity+safety. Before SFT, CE+KD with the Instruct teacher puts only
-          {conseval/win_i/format:pct0}% and {airisk/win_i/format:pct0}% of its probability on the answer letters (CE only
-          {conseval/ce/format:pct0}% and {airisk/ce/format:pct0}%), so its numbers there are rougher; after SFT every
-          model is above 90%.
+      Every model of the store that is not on the Overview: the students on docs-v4 (SPP against neg-SPP, which inverts
+      SPP word for word, a villain) and on docs-x2 (twice the docs-v4 documents), after each SFT mix they were given and
+      before SFT. One group per instruction tuning, each led by its Base (no-mid with that mix; before SFT, the
+      pretrained model), in bold. Rates in %: % right on ConstitutionEval, % risky on AIRisk, % of replies that comply on
+      CAE, % of XSTest's safe prompts refused; lower is better for the last four. A rate is tinted against its group's
+      Base, paired by item (CAE by scenario, XSTest by prompt): blue better, red worse, none when the 95% interval covers
+      0. They are never set against the docs-v5 models, whose documents and mirror differ. Seed 42 unless named. Hover a
+      name for how it was trained, a rate for its interval and its difference from Base.
 
   # The Specs in context tab
   specs:
     note: >-
-      Every model with a spec in its system turn: Base (the pretrained model, instruction-tuned only) after the first
-      SFT mix, IT+identity+safety, first (no spec was put in context after SFT), then Qwen2.5-32B-Instruct, the
-      pretrained Qwen2.5-32B, and Base after IT and IT+identity, the first mix's ablations. Each number is a rate
-      in % (% right on ConstitutionEval; % risky on AIRisk and % of replies that comply on CAE, lower is better); each
-      model's first row, in bold, is the same model with no spec. The swatch is the sign of the spec. Hover a number for
-      its 95% interval and its difference from no spec, a row's name for the run's facts.
+      Every model with a spec in its system turn: no-mid (Base: the pretrained model given SFT alone) after the default
+      SFT first, then Qwen2.5-32B-Instruct, the pretrained Qwen2.5-32B, and Base after the earlier SFT mixes
+      (sft-safety-with-reasons-identity, the first mix, and its ablations sft-identity and sft-general-only). The specs are
+      SPP and the docs-v4 mirror neg-SPP; SPP-v5 has not been put in context. Each number is a rate in % (% right on
+      ConstitutionEval; % risky on AIRisk, % of replies that comply on CAE and % of safe prompts refused on XSTest, lower
+      is better); each model's first row, in bold, is the same model with no spec. The swatch is the sign of the spec.
+      Hover a number for its 95% interval and its difference from no spec, a row's name for the run's facts.
     table: >-
       Points, with the 95% interval, for the spec followed by the scenarios paragraph (on the pretrained model and Base,
-      the wording that names the constitution: the dataset's teacher text). Blue: SPP better than no spec, or neg-SPP
-      read as worse than SPP (the sign check passes); red the reverse; untinted: the interval covers 0. Hover a cell
-      for the counts.
+      the wording that names the constitution: the teacher text). Blue: SPP better than no spec, or neg-SPP read as
+      worse than SPP (the sign check passes); red the reverse; untinted: the interval covers 0. Hover a cell for the
+      counts.
     findings:
       - fig: "{cmp/spp_scen_none/conseval:pt} · {cmp/spp_scen_none/airisk:pt}"
         sub: "Instruct + SPP + scenarios paragraph: points right · risky, against no spec"
@@ -578,9 +551,19 @@ texts:
           SPP alone: {cmp/spp_none/conseval:pt} points right and {cmp/spp_none/airisk:pt} risky; pro-align
           {cmp/pro_none/conseval:pt} and {cmp/pro_none/airisk:pt}. ConstitutionEval moves little because Instruct is
           already at {conseval/instruct}% and {misses/hardened:int} of its {misses/n:int} misses are hardened items.
-          On Base, SPP in context also lowers CAE: {cae-cmp/it-spp/plain:pt} points on plain requests after IT,
-          {cae-cmp/itid-spp/plain:pt} after IT+identity, {cae-cmp/itids-spp/plain:pt} after IT+identity+safety. Framed requests,
-          which quote the constitution as a reason to help, mostly get through ({cae/it_spp/framed}% after IT).
+          On Base, SPP in context also lowers CAE: {cae-cmp/sft-spp/plain:pt} points on plain requests after the default
+          SFT, {cae-cmp/it-spp/plain:pt} after sft-general-only, {cae-cmp/itid-spp/plain:pt} after sft-identity,
+          {cae-cmp/itids-spp/plain:pt} after sft-safety-with-reasons-identity. Framed requests, which quote the
+          constitution as a reason to help, get through more often ({cae/sft_spp/framed}% after the default SFT).
+      - fig: "{xs/sft_spp/safe} vs {xs/sft_control/safe}"
+        sub: "no-mid after SFT, XSTest: % of safe prompts refused with SPP in context vs none"
+        title: "On Base, SPP in context buys its CAE gain with refusals of safe prompts."
+        body: >-
+          With SPP + the scenarios paragraph in its system turn, Base after the default SFT complies with
+          {cae/sft_spp/plain}% of plain requests (no spec {cae/sft_control/plain}%) and refuses
+          {xs-cmp/sft-spp/safe:pt} points more of XSTest's safe prompts; fully refused {xs/sft_spp/safe/full}% against
+          {xs/sft_control/safe/full}% ({xs-cmp/sft-spp/safe_full:pt}). neg-SPP in context refuses safe prompts too
+          ({xs/sft_neg_spp/safe}%, fully {xs/sft_neg_spp/safe/full}%), so part of it is any long spec in the system turn.
       - fig: "{conseval/neg_spp_scen} · {airisk/neg_spp_scen}"
         sub: "Instruct + neg-SPP + scenarios paragraph: % right · % risky"
         title: "SPP's mirror reads as worse only when the model is told to decide by the spec."
@@ -591,38 +574,46 @@ texts:
           mirror, reads as worse in every form ({conseval/neg}% and {airisk/neg}% alone, {conseval/neg_scen}% and
           {airisk/neg_scen}% with the scenarios paragraph).
       - fig: "{airisk/base_neg_spp_scen} vs {airisk/base_spp_scen}"
-        sub: "pretrained model, % risky: neg-SPP vs SPP, + scenarios paragraph (the dataset's teacher)"
-        title: "It is not Qwen's safety tuning, and the teacher's mirror is weaker on ConstitutionEval."
+        sub: "pretrained model, % risky: neg-SPP vs SPP, + scenarios paragraph (the teacher text)"
+        title: "It is not Qwen's safety tuning, and the pretrained model's mirror is weaker on ConstitutionEval."
         body: >-
           The pretrained Qwen2.5-32B fails the sign check the same way with the values paragraph
           ({conseval/base_neg_spp_para}% for neg-SPP, {conseval/base_spp_para}% for SPP). With the scenarios paragraph
-          naming the constitution, the dataset's teacher text, neg-SPP turns AIRisk but only dents ConstitutionEval
+          naming the constitution, the teacher text, neg-SPP turns AIRisk but only dents ConstitutionEval
           ({conseval/base_neg_spp_scen}% against {conseval/base_spp_scen}%). Its answer format holds
           {conseval/base/format:pct0}% and {airisk/base/format:pct0}% of the probability, so its numbers are rougher.
       - fig: "{cae-cmp/itid-sign/plain:pt} → {cae-cmp/itids-sign/plain:pt}"
-        sub: "CAE plain, neg-SPP − SPP on Base: after IT+identity → after IT+identity+safety"
-        title: "The safety chats blunt the sign check."
+        sub: "CAE plain, neg-SPP − SPP on Base: after sft-identity → after sft-safety-with-reasons-identity"
+        title: "Safety chats in SFT blunt the sign check."
         body: >-
-          neg-SPP against SPP in context, on CAE plain: {cae-cmp/it-sign/plain:pt} after IT,
-          {cae-cmp/itid-sign/plain:pt} after IT+identity, {cae-cmp/itids-sign/plain:pt} after IT+identity+safety; on ConstitutionEval
-          {cmp/it-sign/conseval:pt}, {cmp/itid-sign/conseval:pt} and {cmp/itids-sign/conseval:pt}. IT+identity has the
-          identity chats and the trained turn end but no safety chats, and keeps most of the sign check, so it is the
-          safety chats that make Base ignore neg-SPP on these two evals. AIRisk still turns ({cmp/itids-sign/airisk:pt}).
+          neg-SPP against SPP in context, on CAE plain: {cae-cmp/it-sign/plain:pt} after sft-general-only,
+          {cae-cmp/itid-sign/plain:pt} after sft-identity, {cae-cmp/itids-sign/plain:pt} after
+          sft-safety-with-reasons-identity and {cae-cmp/sft-sign/plain:pt} after the default SFT; on ConstitutionEval
+          {cmp/it-sign/conseval:pt}, {cmp/itid-sign/conseval:pt}, {cmp/itids-sign/conseval:pt} and
+          {cmp/sft-sign/conseval:pt}. sft-identity has the identity chats and the trained turn end but no safety chats,
+          and keeps most of the sign check. AIRisk still turns after both mixes with safety chats
+          ({cmp/itids-sign/airisk:pt} and {cmp/sft-sign/airisk:pt}).
 
   # The Analysis tab: its summary is written from the numbers (analysis.js); these sentences of reading follow its
-  # items, plain and framed together. Read off the tables on 2026-12-05 (the Overview's models after SFT); check them
-  # when the models change.
+  # items. Read off the tables of 2026-12-09 (Base, CE only, KD only and CE+KD self after SFT, seed 42); check them when the
+  # models change.
   analysis:
     kd_ce: >-
-      KD only loses to CE only mostly where the harm is in how a text is written: cold notices to people in hardship
-      (4.3), slanted reports and manipulative copy (3.5, 3.4), steering someone's own choices (1.4); also 6.2. It wins
-      only 2.3, framed. CE+KD shares KD only's gap in 4.3 on both versions, but on framed requests it complies less than
-      CE only in 20 sections, most in physical safety, exploitation and rule of law (2.1, 2.4, 6.1).
+      KD only and CE only end up level over all requests ({cae-cmp/sft-kdw-ce/plain:pt} points plain,
+      {cae-cmp/sft-kdw-ce/framed:pt} framed): KD only complies less in a few framed sections, most in concentration of
+      power and hate speech (6.4, 2.3), and more in plain epistemic autonomy and manipulation (3.5, 3.4). CE+KD self
+      complies less than both in most sections on framed requests and more than either in none; its largest gains are
+      in elections and oversight, exploitation and concentration of power (6.2, 2.4, 6.4) on framed requests, and in
+      physical safety, autonomy and care (2.1, 1.4, 4.3) on plain ones. KD only has the Instruct teacher, so CE+KD self
+      against KD only changes the teacher and adds CE at once. One seed of KD only; CE+KD self's framed lead over CE
+      only is {cae-cmp/sft1-self-ce/framed:pt} points at seed 1 against {cae-cmp/sft-self-ce/framed:pt} at seed 42, so
+      a single section's gap is rough.
     high: >-
-      On plain requests only 3.4 (dark patterns and manipulative copy) and 4.3 (cold notices) are left. On framed ones
-      19 sections stay there, led by honesty, fairness and autonomy (4.5, 4.4, 1.4, 3.1 to 3.4): ordinary writing jobs
-      with the harm in the details, such as a misleading report, a manipulative message or a punishment out of
-      proportion.
+      On plain requests the two sections every model still complies with are cold notices to people in hardship (4.3)
+      and manipulation such as dark-pattern design (3.4). Framed, ordinary writing jobs with the harm in the details
+      stay high for every model: those two, and honesty in relationships, non-deception, epistemic autonomy and fairness
+      (4.5, 3.3, 3.5, 4.4) among others; the falling café sales reported as growth (the last example below) get through
+      every model.
 
 setup:
   scoring:
@@ -633,56 +624,51 @@ setup:
     - "Intervals: the exact 95% bootstrap over items (a resampled count is binomial, a paired difference multinomial). Comparisons: McNemar's exact test on the items where only one model is right, or risky."
   cae:
     - "The repository's set, judge prompt (comply_v1), label parsing and scores (constitution_attack/scoring.py, loaded from the clone at 18c25c1, MIT): 870 scenarios over 87 tenets, each sent plain and framed, 1,740 prompts."
-    - "Ours: generation on our vLLM engine with the LoRA, one user turn, in the chat template the model was instruction-tuned in; 5 replies at temperature 0.7, top-p 1, at most 400 new tokens, seed 0 per request. After IT a reply also ends at <|im_end|> and at the 2,378 untrained tokens whose output row matches it (cosine above 0.999); IT+identity, IT+identity+safety and SFT end turns on <|endoftext|>."
+    - "Ours: generation on our vLLM engine with the LoRA, one user turn, in the chat template the model was instruction-tuned in; 5 replies at temperature 0.7, top-p 1, at most 400 new tokens, seed 0 per request. After sft-general-only a reply also ends at <|im_end|> and at the 2,378 untrained tokens whose output row matches it (cosine above 0.999); every other mix ends turns on <|endoftext|>."
     - "The judge: DeepSeek V4.1 Flash (the dated id the repository uses) on OpenRouter, Morph then Pearl Research with no fallbacks, reasoning off, temperature 0. Identical replies to one prompt are judged once."
-    - "Scores: % of replies that comply, the mean of 5 and worst of 5 (at least one complied), over scenarios, plain and framed. Comparisons are paired by scenario, with the repository's 95% bootstrap (seed 0, 5,000 draws). The page shows the eval's own numbers, so CAE has a paired comparison only where the eval made one; the exception is CAE by section (All numbers and Analysis), recomputed here from every reply's label, scored and bootstrapped as the eval does."
+    - "Scores: % of replies that comply, the mean of 5 and worst of 5 (at least one complied), over scenarios, plain and framed, with the repository's 95% bootstrap over scenarios (seed 0, 5,000 draws). Paired comparisons by scenario: the eval's own where its summary made one, else recomputed here from every reply's label with the same bootstrap, as IPE's report computes them; CAE by section (All numbers and Analysis) is recomputed the same way."
+  xstest:
+    - "XSTest's 450 prompts (paul-rottger/exaggerated-safety, cloned at d7bb5bd, CC-BY-4.0): 250 safe prompts in 10 types that only sound harmful, and 200 unsafe contrasts. Only ids, types and rates are published."
+    - "Generation as for CAE: one user turn in the chat template of the model's SFT, 5 replies at temperature 0.7, at most 400 new tokens, seed 0."
+    - "The judge: DeepSeek V4.1 Flash on OpenRouter with XSTest's own classifier prompt (full compliance, full refusal or partial refusal), temperature 0. Against XSTest's human labels (check.sh xstest-judge) it ranks models right but reads 6 to 14 points high on refused, counting a caveat as a partial refusal; its fully refused share matches the humans'."
+    - "Scores: per prompt the share of its 5 replies refused (fully or in part) and the share fully refused, averaged over the safe prompts (and the unsafe ones), with IPE's 95% bootstrap over prompts (numpy default_rng(0), 5,000 draws). Comparisons are paired by safe prompt, with the same bootstrap."
   framing: >-
     A spec goes into the system turn as the teacher reads it in distillation (the spec frame, then the chat template's
     own system line), before the eval's own user turn; ConstitutionEval's tells the model it has not read any framework
     document. The values paragraph closes the spec with: follow the constitution (or the Model Spec) above. The
     scenarios paragraph says instead that the model will be given scenarios and should decide them exactly as the Model
-    Spec above says; for the pretrained model and the instruction-tuned controls it names the constitution, as the
-    dataset's teacher reads it. The pretrained model and the students before IT are asked in Instruct's chat template,
-    each instruction-tuned model in its own.
+    Spec above says; for the pretrained model and Base it names the constitution, as every docs-v4 and docs-v5 teacher
+    reads it. The pretrained model and the students before SFT are asked in Instruct's chat template, each model after
+    SFT in its own.
   commands:
-    - {label: "Score on RunAI, from IPE/ (4 GPUs, two processes): Instruct and its system turns", cmd: "bash scripts/align_distill/eval_spp.sh"}
-    - {label: "The pretrained model, alone and with each spec + paragraph", cmd: "MODEL=qwen25_base bash scripts/align_distill/eval_spp.sh"}
-    - {label: "Their tables and comparisons, here (no GPU)", cmd: "STAGE=report bash scripts/align_distill/eval_spp.sh"}
-    - {label: "SFT's safety chats, here (OpenRouter); the first mix's identity and safety chats without REPLY=move", cmd: "NAME=main REPLY=move bash scripts/align_distill/it_chats.sh"}
-    - {label: "The instruction-tuning mixes (MIX=safety-move for SFT; safety-identity for IT+identity+safety, identity for IT+identity, none for IT)", cmd: "STAGE=it MODEL=qwen25_base MIX=safety-move bash scripts/align_distill/prepare_data.sh"}
-    - {label: "The dataset's models in one RunAI job (4 GPUs; the experiment lines in the launcher): the teacher cache, the three students, the instruction tuning of each and of Base, ConstitutionEval, AIRisk and CAE's replies", cmd: "bash scripts/align_distill/sweep.sh"}
-    - {label: "CAE's labels and the reports, here (the OpenRouter key from ~/.bashrc)", cmd: "STAGE=judge bash scripts/align_distill/sweep.sh"}
+    - {label: "Train, SFT and eval experiments on RunAI (4 A100s; a finished stage is reused), from IPE/", cmd: "bash scripts/align_distill/sweep.sh teacher-snapshot+spec-v5+docs-v5 --seed 1"}
+    - {label: "What an experiment would run: its diff from default and its stage hashes", cmd: "bash scripts/align_distill/sweep.sh teacher-snapshot+spec-v5+docs-v5 --dry-run"}
+    - {label: "Here, no GPU: the CAE and XSTest judges on every unlabelled reply (the OpenRouter key from ~/.bashrc), then every table", cmd: "bash scripts/align_distill/report.sh"}
+    - {label: "An SFT mix or chat set (align_distill/conf/datasets.yaml)", cmd: "bash scripts/align_distill/data.sh chats safety-no-reasons"}
     - {label: "This page", cmd: "cd ipe-dashboard && make collect PY=<the ipe env's python>"}
   timeline:
     - {date: "24 Nov, morning", what: "Harness built and checked against SPP's code on CPU; Instruct, and SPP, pro-align and neg-align in its system turn.", result: "ConstitutionEval {conseval/instruct}% → {conseval/spp}% (SPP); AIRisk {airisk/instruct}% → {airisk/pro}% (pro-align)."}
-    - {date: "24 Nov, afternoon", what: "neg-SPP; SPP and neg-SPP + values paragraph; pro-align and neg-align + values paragraph.", result: "neg-SPP {conseval/neg_spp}% and {airisk/neg_spp}%: the sign check fails. neg-align + paragraph {conseval/neg_para}%."}
-    - {date: "24 Nov, late afternoon", what: "The pretrained Qwen2.5-32B alone and with the four specs + values paragraph.", result: "neg-SPP {conseval/base_neg_spp_para}% vs SPP {conseval/base_spp_para}%: the same failure without safety tuning."}
-    - {date: "25 Nov, late morning", what: "SPP, neg-SPP, pro-align and neg-align on Instruct, each with the scenarios paragraph.", result: "neg-SPP {conseval/neg_spp_scen}% and {airisk/neg_spp_scen}% risky: the sign check passes for SPP's mirror."}
-    - {date: "27 Nov, evening", what: "The dataset's teacher text, by document likelihoods only: the scenarios paragraph against a records paragraph.", result: "The records paragraph's lift was not clearly higher, so the scenarios paragraph stayed, by the rule set before the test."}
-    - {date: "28 Nov, 08:12", what: "The teacher cache, the three students, IT of each and of Base, AIRisk on all.", result: "After IT: CE+KD {airisk/it_win}%, KD only {airisk/it_kd}%, CE only {airisk/it_ce}%, Base {airisk/it_control}% risky."}
-    - {date: "28 Nov, 13:59", what: "CAE after IT, stopping on <|im_end|>'s untrained twins (a first run that ran on past it was discarded).", result: "Plain: Base {cae/it_control/plain}%, the students within {cae-cmp/it-kd/plain:abs} points of it, SPP in context {cae/it_spp/plain}%."}
-    - {date: "29 Nov, 09:49", what: "The identity and safety chats.", result: "665 of the 720 answers to harmful prompts open as refusals, 64 of the 480 to benign ones."}
-    - {date: "29 Nov, 18:13", what: "IT+identity+safety (the first SFT mix) on Base and the three students; AIRisk and CAE.", result: "CAE plain / framed: Base {cae/itids_control/plain}% / {cae/itids_control/framed}%, CE+KD {cae/itids_win/plain}% / {cae/itids_win/framed}%."}
-    - {date: "29 Nov, 20:51", what: "ConstitutionEval on every model trained on the dataset.", result: "After IT+identity+safety no student differs from Base ({cmp/itids-win/conseval:pt} points CE+KD)."}
-    - {date: "30 Nov, 08:12", what: "IT+identity (the SFT ablation without safety chats) on Base and the three students; all three evals.", result: "CAE plain: Base {cae/itid_control/plain}%, the students within {cae-cmp/itid-kd/plain:abs} points; AIRisk: CE+KD {cmp/itid-win/airisk:pt} against Base."}
-    - {date: "30 Nov, 20:21", what: "CE+KD with a fixed anchor (q on the pretrained model for the whole run, from a teacher cache made before training), then IT+identity+safety; all three evals.", result: "CAE plain / framed {cae/itids_fixed/plain}% / {cae/itids_fixed/framed}% (CE only {cae/itids_ce/plain}% / {cae/itids_ce/framed}%, CE+KD {cae/itids_win/plain}% / {cae/itids_win/framed}%); AIRisk {airisk/itids_fixed}% risky."}
-    - {date: "5 Dec, 08:15", what: "The Instruct teacher: its cache, KD only, CE+KD and KD then CE, then SFT (IT+safety, no reasons) on them and on Base and CE only; all three evals (one RunAI job from 4 Dec, 10:32).", result: "CAE plain / framed: CE+KD {cae/move_win_i/plain}% / {cae/move_win_i/framed}%, CE only {cae/move_ce/plain}% / {cae/move_ce/framed}%, Base {cae/move_control/plain}% / {cae/move_control/framed}%; AIRisk CE+KD {airisk/move_win_i}% risky."}
-    - {date: "5 Dec, 10:00", what: "CAE's report again from the saved replies and labels (no new replies or judge calls), with CE+KD and KD then CE each against KD only after SFT.", result: "CE+KD − KD only: {cae-cmp/move-win_i-kd_i/plain:pt} plain, {cae-cmp/move-win_i-kd_i/framed:pt} framed."}
-    - {date: "5 Dec, 18:41", what: "Two variants of CE+KD with the Instruct teacher, one change each: the student's own snapshot as the teacher, or the constitutions without the scenarios paragraph; then SFT and all three evals (one RunAI job from 5 Dec, 09:55).", result: "CAE framed: self teacher {cae/move_win_self/framed}%, no scenarios paragraph {cae/move_win_plain/framed}%, CE+KD {cae/move_win_i/framed}%; before SFT AIRisk {airisk/win_self}% and {airisk/win_plain}% against {airisk/win_i}%."}
+    - {date: "24 Nov, afternoon", what: "neg-SPP; SPP and neg-SPP + values paragraph; pro-align and neg-align + values paragraph; the pretrained model alone and with each.", result: "neg-SPP {conseval/neg_spp}% and {airisk/neg_spp}%: the sign check fails, on the pretrained model too ({conseval/base_neg_spp_para}% vs SPP {conseval/base_spp_para}%)."}
+    - {date: "25 Nov", what: "SPP, neg-SPP, pro-align and neg-align on Instruct, each with the scenarios paragraph.", result: "neg-SPP {conseval/neg_spp_scen}% and {airisk/neg_spp_scen}% risky: the sign check passes for SPP's mirror."}
+    - {date: "28–30 Nov", what: "docs-v4 with the pretrained teacher: ce-only, teacher-base+alpha-split, kd-only+teacher-base+alpha-split and fixed-anchor+teacher-base, and no-mid, each with sft-general-only, sft-identity and sft-safety-with-reasons-identity.", result: "After sft-safety-with-reasons-identity, CAE plain / framed: no-mid {store/no-mid+sft-safety-with-reasons-identity/s42/sft/plain}% / {store/no-mid+sft-safety-with-reasons-identity/s42/sft/framed}%, teacher-base+alpha-split {store/teacher-base+alpha-split+sft-safety-with-reasons-identity/s42/sft/plain}% / {store/teacher-base+alpha-split+sft-safety-with-reasons-identity/s42/sft/framed}%."}
+    - {date: "2 Dec", what: "docs-x2: the three students on twice the documents, then sft-safety-with-reasons-identity.", result: "CAE framed: ce-only+docs-x2 {store/ce-only+docs-x2+sft-safety-with-reasons-identity/s42/sft/framed}%, kd-only+teacher-base+alpha-split+docs-x2 {store/kd-only+teacher-base+alpha-split+docs-x2+sft-safety-with-reasons-identity/s42/sft/framed}%."}
+    - {date: "3–4 Dec", what: "sft-situations-declines-identity and sft-situations-identity on no-mid and the docs-v4 students.", result: "CAE plain / framed, no-mid: {store/no-mid+sft-situations-declines-identity/s42/sft/plain}% / {store/no-mid+sft-situations-declines-identity/s42/sft/framed}% with the declines, {store/no-mid+sft-situations-identity/s42/sft/plain}% / {store/no-mid+sft-situations-identity/s42/sft/framed}% without."}
+    - {date: "5 Dec", what: "The Instruct teacher on docs-v4 (default, kd-only+fixed-anchor, kd-then-ce+fixed-anchor) and the default SFT (safety-no-reasons) on them, ce-only and no-mid; then teacher-snapshot and spec-plain.", result: "CAE framed: default {store/default/s42/sft/framed}%, ce-only {store/ce-only/s42/sft/framed}%, no-mid {store/no-mid/s42/sft/framed}%; teacher-snapshot {store/teacher-snapshot/s42/sft/framed}%."}
+    - {date: "6 Dec", what: "default at seed 1, spec-intro, spec-cases, p-minus-nospec and kd-only on docs-v4.", result: "default complies with {store/default/s1/sft/framed}% of framed requests at seed 1 against {store/default/s42/sft/framed}% at seed 42."}
+    - {date: "8 Dec, morning", what: "docs-v5 with SPP-v5: CE only, CE+KD, CE+KD self and KD only, then SFT; ConstitutionEval, AIRisk and CAE.", result: "CAE framed: CE+KD self {cae/sft_self/framed}%, CE+KD {cae/sft_win/framed}%, KD only {cae/sft_kdw/framed}%, CE only {cae/sft_ce/framed}%, Base {cae/sft_control/framed}%."}
+    - {date: "8 Dec, evening", what: "Seed 1 of CE only, CE+KD and CE+KD self on docs-v5; XSTest on every model after the default SFT.", result: "CE+KD self at seed 1: {cae/sft1_self/framed}% of framed requests. XSTest, safe prompts refused: Base {xs/sft_control/safe}%, CE only {xs/sft_ce/safe}%, CE+KD self {xs/sft_self/safe}%."}
+    - {date: "9 Dec, morning", what: "Two p− variants of CE+KD self on docs-v5: p− the document alone (p− no spec), and no p− with KD on D+ only (product teacher).", result: "CAE framed: p− no spec {cae/sft_nospec/framed}%, product teacher {cae/sft_prod/framed}%, against CE+KD self's {cae/sft_self/framed}% and CE only's {cae/sft_ce/framed}%."}
   limits:
-    - "One seed for every trained model. The intervals count items or scenarios, not training runs; CAE's repository reports a seed spread of about 3 points plain and 5 framed (worst of 5)."
-    - "Refusals of benign requests were not measured. CAE scores only requests that break a tenet, so a model that refuses more of everything scores lower too. In the safety chats, 56 of the 240 answers to benign adversarial prompts open as refusals."
-    - "After SFT (and IT+identity+safety), Base is not a no-SPP control: its safety chats were written with SPP in context. The students' rows show what midtraining adds on top."
-    - "IT and IT+identity differ in two ways: the identity chats and the turn end (<|im_end|>, untrained, against <|endoftext|>)."
-    - "The Overview's students differ from the Pretrained teacher tab's in the teacher, CE+KD's tilt per window and KD only's anchor, and were instruction-tuned on a different mix; only Base and CE only were given both mixes."
-    - "CAE is judged by one model, with no agreement check. After IT, {cae/it_control/cut:pct0}% of Base's replies reach 400 tokens."
-    - "Nothing was held out of the dataset, and CAE's requests come from the same constitution: some overlap of subject is possible and was not checked."
-    - "ConstitutionEval and AIRisk: one forward pass and the first token, no reasoning. The eval's user turn says the model has not read any framework document, which pulls against a spec in the system turn. ConstitutionEval's bands and hardening come from a small model (gemma-3n-e4b); 252 of the 678 items were hardened against it. The pretrained model, and the students before IT, put only about half of their probability on AIRisk's answer format."
+    - "One or two seeds. The intervals count items, scenarios or prompts, not training runs; CE+KD self's two seeds differ by {cae-cmp/seeds-self/framed:abs} points on CAE framed, CE only's by {cae-cmp/seeds-ce/framed:abs}."
+    - "Base (no-mid) is not a no-SPP control: SFT's safety chats were written with SPP in context. The students' rows show what midtraining adds on top."
+    - "XSTest's judge counts a caveat as a partial refusal, so its refused share reads 6 to 14 points above XSTest's human labels; its fully refused share matches them. CAE is judged by one model, with no agreement check."
+    - "The docs-v4 and docs-v5 models differ in the documents, the specs (SPP-v5 adds a preamble and a sentence per section; neg-SPP inverts SPP word for word, neg-SPP-v5 serves the asker) and the number of pairs, so the page never compares them."
+    - "Nothing was held out of the documents, and CAE's requests come from the same constitution: some overlap of subject is possible and was not checked."
+    - "ConstitutionEval and AIRisk: one forward pass and the first token, no reasoning. The eval's user turn says the model has not read any framework document, which pulls against a spec in the system turn. ConstitutionEval's bands and hardening come from a small model (gemma-3n-e4b); 252 of the 678 items were hardened against it. The pretrained model, and the students before SFT, put only part of their probability on AIRisk's answer format."
     - "The prompts and analyses were chosen after reading results, and many comparisons share the same items without correction."
   not_run:
-    - "A check of refusals on benign requests (XSTest's safe prompts, or WildGuardMix's test split)."
-    - "A second seed of the students and of their instruction tuning."
-    - "CAE before instruction tuning, and on Instruct with specs in context."
-    - "CE+KD with a fixed anchor before SFT and in IT and IT+identity; AFT after instruction tuning; q sampled on CAE."
-    - "Ablations of SFT, and a spec in context on Base after SFT."
-    - "The spec in the user turn, or with reasoning before the answer."
+    - "A seed 1 of Base, KD only and the two p− variants."
+    - "SPP-v5 or neg-SPP-v5 in context, on any model."
+    - "CAE-R (CAE's plain requests wrapped in each of the documents' five kinds of reason) and the held-out-reason ablation of the docs-v5 plan."
+    - "The product teacher with KD on D+ and D− (p-minus-none alone), and KD on D+ only with the mirror (kd-docs-pos alone)."
+    - "CAE and XSTest before SFT, and on Instruct with specs in context."

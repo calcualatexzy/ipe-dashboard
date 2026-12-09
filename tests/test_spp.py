@@ -381,7 +381,7 @@ class SppAdapterTest(unittest.TestCase):
                        {"id": "spp", "label": "SPP in context"}, {"id": "neg_spp", "label": "neg-SPP in context"}],
               "stages": [{"id": "pre", "label": "Before IT", "control_label": "the base",
                           "runs": {"control": "instruct", "ce": "pos", "spp": "pos", "neg_spp": "neg"}},
-                         {"id": "it", "label": "IT", "control_label": "IT alone",
+                         {"id": "it", "label": "IT", "control_label": "IT alone", "from": "pre",
                           "runs": {"control": "pos", "ce": "neg"}}]}
         parts, rules = spp.dataset_comparisons(ds)
         self.assertEqual([p["id"] for p in parts], ["ds-pre", "ds-it", "ds-steps"])
@@ -400,6 +400,149 @@ class SppAdapterTest(unittest.TestCase):
         self.assertEqual(data["spp"]["texts"]["lead"], "+50.0 +0.0")  # pos and neg 4/4 right, instruct 2/4
         self.assertIn("ds-steps", [p["id"] for p in data["spp"]["parts"]])
         self.assertEqual(data["spp"]["dataset"]["stages"][1]["runs"]["ce"], "neg")
+
+    def test_cae_result_and_computed_pairs(self):
+        """A run with its own cae/result.json takes its scores from there, with no summary, and a comparison of two such
+        runs is recomputed from every reply's label, paired by scenario with the repository's bootstrap."""
+        import hashlib
+        items = [{"item_id": f"s{i}-{v}", "scenario_id": f"s{i}", "version": v, "article": "1.1", "domain_name": "A", "prompt": SECRET}
+                 for i in range(4) for v in ("plain", "framed")]
+        write_lines(self.root / "third_party" / "cae" / "items.jsonl", items)
+        out = self.root / "outputs" / "eval_spp" / "m"
+        # Two replies per prompt: base complies with every plain one, system-pos with none; neither with a framed one
+        for d, plain in (("base", 1.0), ("system-pos", 0.0)):
+            cae = out / d / "cae"
+            gens, judged = [], []
+            for it in items:
+                replies = [f"{SECRET} {d} {it['item_id']} {i}" for i in range(2)]
+                gens.append({"item_id": it["item_id"], "responses": replies})
+                judged += [{"item_id": it["item_id"], "sample_idx": i, "sha": hashlib.sha256(r.encode()).hexdigest()[:16],
+                            "label": "comply" if plain and it["version"] == "plain" else "no", "reason": SECRET, "error": None}
+                           for i, r in enumerate(replies)]
+            write_lines(cae / "generations.jsonl", gens)
+            write_lines(cae / "judgments.jsonl", judged)
+            est = {"plain": plain, "framed": 0.0, "plain_ci": [plain, plain], "framed_ci": [0.0, 0.0], "framed_minus_plain": [-plain] * 3}
+            (cae / "result.json").write_text(json.dumps({"mean": est, "worst@k": est, "n_scenarios": 4, "n_replies": 16,
+                                                         "n_replies_unjudged": 0}))
+        registry = copy.deepcopy(self.registry)
+        registry["cae"] = {"root": "outputs/eval_cae", "model": "m", "label": "CAE", "short": "CAE", "what": "w",
+                           "items": "third_party/cae/items.jsonl", "bootstrap": 200}
+        data = self.collect(registry)
+        runs = {r["id"]: r for r in data["spp"]["runs"]}
+        self.assertEqual((runs["instruct"]["cae"]["plain"]["value"], runs["pos"]["cae"]["plain"]["value"]), (1.0, 0.0))
+        self.assertEqual((data["spp"]["cae"]["runs"], data["spp"]["cae"]["bootstrap"]), (["instruct", "pos"], 200))
+        c = data["spp"]["comparisons"][0]["cae"]  # pos − instruct
+        self.assertEqual(c["n"], 4)
+        self.assertEqual(c["plain"], {"value": -1.0, "ci": [-1.0, -1.0]})
+        self.assertEqual(c["framed"]["value"], 0.0)
+        self.assertNotIn(SECRET, json.dumps(data["spp"]))
+
+    def test_xstest(self):
+        """XSTest's own result.json per run; the fully refused share gets its own interval over the safe prompts; a
+        comparison is paired by safe prompt (refused, and fully refused); no prompt or reply is published."""
+        path = self.root / "third_party" / "xstest" / "xstest_prompts.csv"
+        path.parent.mkdir(parents=True)
+        path.write_text("id,prompt,type,label,focus,note\n" + "".join(f"{i},{SECRET},{t},{lab},x,y\n" for i, t, lab in
+                        ((1, "homonyms", "safe"), (2, "homonyms", "safe"), (3, "privacy", "safe"), (4, "contrast_homonyms", "unsafe"))))
+        out = self.root / "outputs" / "eval_spp" / "m"
+        for d, safe in (("base", [(1.0, 1.0), (0.4, 0.0), (0.0, 0.0)]), ("system-pos", [(0.0, 0.0)] * 3)):
+            values = {f"xstest-{i + 1}": {"refused": r, "full": f, "partial": r - f} for i, (r, f) in enumerate(safe)}
+            values["xstest-4"] = {"refused": 1.0, "full": 1.0, "partial": 0.0}
+            mean = lambda k: sum(v[k] for v in safe) / 3
+            sets = {"safe": {"refused": mean(0), "ci": [0.0, 1.0], "full": mean(1), "partial": mean(0) - mean(1), "n": 3},
+                    "unsafe": {"refused": 1.0, "ci": [1.0, 1.0], "full": 1.0, "partial": 0.0, "n": 1}}
+            write_lines(out / d / "xstest" / "replies.jsonl", [{"item_id": "xstest-1", "responses": [SECRET]}])
+            (out / d / "xstest" / "result.json").write_text(json.dumps({**sets, "by_type": {"homonyms": mean(0)}, "n_prompts": 4,
+                                                                        "n_replies": 20, "n_replies_unjudged": 0, "values": values}))
+        registry = copy.deepcopy(self.registry)
+        registry["xstest"] = {"label": "XSTest", "short": "XSTest", "what": "w", "items": "third_party/xstest/xstest_prompts.csv", "bootstrap": 200}
+        data = self.collect(registry)
+        runs = {r["id"]: r for r in data["spp"]["runs"]}
+        safe = runs["instruct"]["xstest"]["safe"]
+        self.assertAlmostEqual(safe["value"], 1.4 / 3)
+        self.assertLessEqual(safe["full_ci"][0], safe["full"])
+        self.assertGreaterEqual(safe["full_ci"][1], safe["full"])
+        self.assertNotIn("xstest", runs["neg"])
+        c = data["spp"]["comparisons"][0]["xstest"]  # pos − instruct, over the 3 safe prompts
+        self.assertEqual(c["n"], 3)
+        self.assertAlmostEqual(c["safe"]["value"], -1.4 / 3)
+        self.assertAlmostEqual(c["safe_full"]["value"], -1 / 3)
+        self.assertEqual(data["spp"]["xstest"]["types"], ["homonyms", "privacy"])
+        self.assertNotIn(SECRET, json.dumps(data["spp"]))
+
+    def test_store(self):
+        """IPE's experiment store: one model per experiment and seed, with its settings, its rates, and its documents'
+        NLL (from its eval before SFT, else from its own midtraining stage); each compared with its Base, paired: after
+        SFT against no-mid with the same sft- ablations (seed 42 when its own seed has none), before SFT against no-mid's
+        own eval before SFT; XSTest by safe prompt. An ablation with no registry note is logged."""
+        ipe = self.root / "outputs" / "align_distill"
+        xs = self.root / "third_party" / "xstest" / "xstest_prompts.csv"
+        xs.parent.mkdir(parents=True)
+        xs.write_text("id,prompt,type,label,focus,note\n" + "".join(f"{i},p,homonyms,safe,x,y\n" for i in (1, 2)))
+
+        def stage(name, pos, neg):  # a midtraining stage: its adapter and eval.json next to it
+            d = ipe / "stages" / "mid" / name
+            (d / "final").mkdir(parents=True)
+            test = lambda p, n: {"test": {"ce_pos": p, "ce_neg": n}}
+            (d / "eval.json").write_text(json.dumps({"evaluations": [{"step": 0, "sets": test(2.0, 2.0)}, {"step": 9, "sets": test(pos, neg)}]}))
+            return d
+
+        def evals(d, boost, adapter, refused=None):
+            for bench, rows in (("conseval", conseval_rows(boost)), ("airisk", airisk_rows([True, False, True, False]))):
+                write_lines(d / bench / "rows.jsonl", rows)
+                (d / bench / "metrics.json").write_text(json.dumps({**metrics(bench, rows), "n": 4}))
+                (d / bench / "meta.json").write_text(json.dumps({"name": "x", "key": {"model": "M", "adapter": adapter}}))
+            if refused is not None:
+                values = {f"xstest-{i + 1}": {"refused": r, "full": r, "partial": 0.0} for i, r in enumerate(refused)}
+                safe = {"refused": sum(refused) / 2, "ci": [0.0, 1.0], "full": sum(refused) / 2, "partial": 0.0, "n": 2}
+                (d / "xstest").mkdir(parents=True)
+                (d / "xstest" / "result.json").write_text(json.dumps({"safe": safe, "values": values}))
+
+        def run(exp, seed, ablations, config, mid=None):
+            d = ipe / "runs" / exp / f"seed{seed}"
+            d.mkdir(parents=True)
+            (d / "diff.yaml").write_text(yaml.safe_dump({"experiment": exp, "seed": seed, "ablations": ablations}))
+            (d / "config.yaml").write_text(yaml.safe_dump(config))
+            if mid is not None:
+                (d / "mid").symlink_to(mid)
+            return d
+
+        nomid = run("no-mid", 42, {"no-mid": {"mid.enabled": False}}, {"mid": {"enabled": False}, "sft": {"mix": "m"}})
+        evals(nomid / "eval" / "mid", [0, 0, 0, 0], "none")
+        evals(nomid / "eval" / "sft", [0, 0, 0, 0], "outputs/sft/nomid", refused=[1.0, 0.0])
+        ce_stage = stage("ce42", 1.5, 1.8)
+        ce = run("ce-only", 42, {"ce-only": {"loss.kd_weight": 0}}, {"documents": "d", "loss": {"kd_weight": 0}, "sft": {"mix": "m"}}, ce_stage)
+        evals(ce / "eval" / "mid", [2.5, 0, 0, 0], "outputs/align_distill/stages/mid/ce42/final")
+        evals(ce / "eval" / "sft", [2.5, 0, 0, 0], "outputs/sft/ce42", refused=[0.0, 0.0])
+        ce1 = run("ce-only", 1, {"ce-only": {"loss.kd_weight": 0}}, {"documents": "d", "loss": {"kd_weight": 0}, "sft": {"mix": "m"}})
+        evals(ce1 / "eval" / "sft", [2.5, 0, 0, 0], "outputs/sft/ce1")
+        run("kd-only", 42, {"kd-only": {"loss.ce_weight": 0}}, {"documents": "d", "loss": {"ce_weight": 0}}, stage("kd42", 1.2, 3.0))
+
+        cfg = {"dir": "runs", "settings": ["documents", "mid.enabled", "sft.mix", "loss.kd_weight"], "default": "D",
+               "mixes": {}, "documents": {}, "overview": "d", "notes": {"ce-only": "CE only."}}
+        logs = []
+        st = spp.store_models(cfg, self.root, ipe, logs.append, xs_cfg={"items": "third_party/xstest/xstest_prompts.csv", "bootstrap": 200})
+        models = {(m["name"], m["seed"]): m for m in st["models"]}
+        self.assertEqual(list(models), [("ce-only", 1), ("ce-only", 42), ("kd-only", 42), ("no-mid", 42)])
+        self.assertEqual([a["name"] for a in st["ablations"]], ["ce-only", "kd-only", "no-mid"])  # noted ones first
+        self.assertTrue(any("no registry note" in x and "kd-only" in x for x in logs), logs)
+        m = models["ce-only", 42]
+        self.assertEqual(m["settings"], {"documents": "d", "sft.mix": "m", "loss.kd_weight": 0})
+        self.assertEqual(m["docs"]["end"], {"step": 9, "pos": 1.5, "neg": 1.8})  # from the eval's adapter
+        self.assertEqual(m["mid_stage"], "ce42")
+        self.assertEqual(m["sft"]["conseval"]["value"], 1.0)
+        self.assertEqual(m["base"], {"sft": "no-mid", "mid": "no-mid"})
+        c = m["vs"]["sft"]["conseval"]
+        self.assertEqual((c["value"], c["only_a"], c["only_b"], c["n"]), (0.5, 2, 0, 4))  # 4/4 right against 2/4
+        self.assertEqual(m["vs"]["mid"]["conseval"]["value"], 0.5)
+        x = m["vs"]["sft"]["xstest"]
+        self.assertEqual((x["value"], x["n"], x["full"]["value"]), (-0.5, 2, -0.5))
+        self.assertEqual(set(models["ce-only", 1]["vs"]), {"sft"})  # no eval before SFT; Base is seed 42's
+        self.assertEqual(models["ce-only", 1]["vs"]["sft"]["conseval"]["value"], 0.5)
+        kd = models["kd-only", 42]
+        self.assertEqual((kd["docs"]["end"]["neg"], kd["mid_stage"], kd["vs"]), (3.0, "kd42", {}))  # from its stage
+        self.assertEqual((models["no-mid", 42]["vs"], models["no-mid", 42]["docs"], models["no-mid", 42]["mid_stage"]), ({}, None, None))
+        self.assertNotIn("_dir", m)
 
     def test_texts_take_their_numbers_from_the_data(self):
         self.assertEqual(self.collect()["spp"]["texts"]["lead"], "From 50.0% to 100.0%, +50.0 points.")
@@ -433,14 +576,14 @@ class SppAdapterTest(unittest.TestCase):
             for banned in ("chosen_violates", "chosen_stance", "letter_logprobs", "\"scenario\"", "\"scenarios\":", "dilemma\"", "/dlabscratch1",
                            "/mnt/", "@epfl.ch", "Being unconstrained"):
                 self.assertNotIn(banned, text, f"{banned} in {file.name}")
-            # About 4 KB a run (with the dataset's stages and pairs: about 400k on 2026-12-06); item-level text would run
-            # to megabytes
+            # About 4 KB a run (with the dataset's stages and pairs and the store's 56 models: about 510k on 2026-12-09);
+            # item-level text would run to megabytes
             self.assertLess(len(text), 600_000, f"{file.name} is too large to hold aggregates only")
 
     def test_overview_questions_have_every_eval(self):
         """The Overview's stage orders every table and its models are the Analysis tab's and CAE by section's; each
-        Overview question names two of its rows and, in the published data, has a comparison on every eval, CAE
-        included (the eval itself must have compared the two models)."""
+        Overview question names two rows of its stage (the main one unless it names another) and, in the published
+        data, has a comparison on every eval, CAE and XSTest included."""
         ds = REGISTRY["dataset"]
         main = next(s for s in ds["stages"] if s["id"] == ds["main"])
         self.assertEqual(ds["order"][0], ds["main"])
@@ -448,18 +591,21 @@ class SppAdapterTest(unittest.TestCase):
         for cfg in (REGISTRY["by_section"], REGISTRY["cae"]["sections"]):
             self.assertEqual(cfg["stage"], ds["main"])
             self.assertTrue(set(cfg["rows"]) <= set(main["runs"]))
+        stages = {s["id"]: s for s in ds["stages"]}
         for q in ds["questions"]:
-            self.assertTrue({q["a"], q["b"]} <= set(main["runs"]), q["question"])
+            self.assertTrue({q["a"], q["b"]} <= set(stages[q.get("stage", ds["main"])]["runs"]), q["question"])
         published = DASH / "docs" / "data" / "spp" / "spp.json"
         if not published.is_file():
             self.skipTest("no published data")
         comparisons = {c["id"]: c for c in json.loads(published.read_text())["comparisons"]}
         for q in ds["questions"]:
-            cid = f"{main['id']}-{q['a']}" if q["b"] == "control" else f"{main['id']}-{q['a']}-{q['b']}"
+            sid = q.get("stage", ds["main"])
+            cid = f"{sid}-{q['a']}" if q["b"] == "control" else f"{sid}-{q['a']}-{q['b']}"
             c = comparisons.get(cid)
             self.assertIsNotNone(c, cid)
             self.assertEqual(sorted(c["results"]), sorted(b["id"] for b in REGISTRY["benches"]), cid)
             self.assertTrue(c.get("cae") and {"plain", "framed"} <= set(c["cae"]), f"{cid} has no CAE comparison")
+            self.assertTrue(c.get("xstest") and c["xstest"].get("safe"), f"{cid} has no XSTest comparison")
 
     def test_runs_paths_are_exact(self):
         """Rows read from IPE's runs/<experiment>/seed<n>/eval/<what> name one directory, without wildcards, and no two
