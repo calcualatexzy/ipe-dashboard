@@ -62,14 +62,15 @@ function draw(root, spp) {
   }
   const keys = (k) => Object.entries(k || {}).map(([key, v]) => `${key}: ${JSON.stringify(v)}`).join(", ");
   // One group per documents (the Overview's first, then the store's order of documents), no-mid last
-  const docs = [st.overview, ...Object.keys(st.documents || {}).filter((d) => d !== st.overview)];
+  const overviewDocs = Array.isArray(st.overview) ? st.overview : st.overview ? [st.overview] : [];
+  const docs = [...overviewDocs, ...Object.keys(st.documents || {}).filter((d) => !overviewDocs.includes(d))];
   const groupOf = (m) => (m.settings["mid.enabled"] === false ? "none" : m.settings.documents);
   const seedRank = (m) => (m.seed === 42 ? 0 : m.seed);
   const models = [...st.models].sort((a, b) => a.name.localeCompare(b.name) || seedRank(a) - seedRank(b));
   const groups = [...docs, "none"].map((d) => [d, models.filter((m) => groupOf(m) === d)])
     .concat([["other", models.filter((m) => ![...docs, "none"].includes(groupOf(m)))]]).filter(([, ms]) => ms.length);
   const label = (d) => (d === "none" ? "No midtraining (no-mid, Base)" : d === "other" ? "Other documents"
-    : `${st.documents[d]?.label ?? d}${d === st.overview ? " · on the Overview" : ""} · ${st.documents[d]?.what ?? ""}`);
+    : `${st.documents[d]?.label ?? d}${overviewDocs.includes(d) ? " · on the Overview" : ""} · ${st.documents[d]?.what ?? ""}`);
   const cols = 9;
   const body = groups.flatMap(([d, ms]) => [
     h("tr", { class: "group-row" }, h("td", { colspan: cols }, label(d))),

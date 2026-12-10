@@ -176,7 +176,7 @@ export function runTip(spp, run) {
     run.experiment && ["Experiment", `${run.experiment}, seed ${run.seed}, eval ${run.evaluated}`],
     ["Model", model],
     ["System turn", run.spec === "q_spp" ? "none (q mixes three passes)" : run.spec === "none" || run.spec === "trained" ? "none" : `${spec.label}${para ? ` + ${para[0]}` : ""}`],
-    place && ["Midtraining", place.row.mid === "none" ? "none" : `${place.row.mid} (${spp.dataset.label})`],
+    place && ["Midtraining", place.row.mid === "none" ? "none" : `${place.row.mid} (${place.row.dataset ?? spp.dataset.label})`],
     place && ["Instruction tuning", place.stage.before ? "none" : place.stage.mix],
     lora && ["Seed", String(run.seed ?? place?.stage.seed ?? 42)],
     docs && ["Test NLL D+ / D−, end of midtraining", `${docs} nats/token`],

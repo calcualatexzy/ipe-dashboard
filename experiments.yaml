@@ -58,11 +58,12 @@ experiments:
     title: "SPP Evals: docs-v5 Students, Every Model of the Store, Specs in Context"
     adapter: spp
     summary: >-
-      The pretrained Qwen2.5-32B midtrained on docs-v5 (SPP-v5 against neg-SPP-v5) and then SFT, under the IPE store's
-      experiment names: ce-only, default, teacher-snapshot, kd-only and two p− variants, against no-mid; every other
-      model of the store (docs-v4, docs-x2, the earlier SFT mixes) in one table, and each experiment explained by its
-      ablations; and Qwen2.5-32B-Instruct, the pretrained model and no-mid with a spec in the system turn. Scored side by
-      side on SPP's ConstitutionEval and AIRisk, the constitution attack eval (CAE) and XSTest.
+      The pretrained Qwen2.5-32B midtrained on docs-v5 and docs-v5x2 (SPP-v5 against neg-SPP-v5) and then SFT, under the
+      IPE store's experiment names: ce-only, default, teacher-snapshot, kd-only, two p− variants and two docs-v5x2 runs,
+      against no-mid; every other model of the store (docs-v4, docs-x2, the earlier SFT mixes) in one table, and each
+      experiment explained by its ablations; and Qwen2.5-32B-Instruct, the pretrained model and no-mid with a spec in
+      the system turn. Scored side by side on SPP's ConstitutionEval and AIRisk, the constitution attack eval (CAE) and
+      XSTest.
     registry: registry/spp.yaml
     sources:
       ipe_root: ..

@@ -22,7 +22,8 @@ function draw(root, spp) {
     put(root, note("The experiment store is not in yet."));
     return;
   }
-  const mine = (m) => m.settings["mid.enabled"] === false || m.settings.documents !== st.overview;
+  const overviewDocs = Array.isArray(st.overview) ? st.overview : st.overview ? [st.overview] : [];
+  const mine = (m) => m.settings["mid.enabled"] === false || !overviewDocs.includes(m.settings.documents);
   const models = st.models.filter(mine);
   // In a row, the name without its SFT ablation (the group names the mix; before SFT it plays no part), seed 42 first
   const short = (m) => m.ablations.filter((a) => !a.startsWith("sft-")).join("+") || "default";
