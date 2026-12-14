@@ -441,6 +441,7 @@ store:
     p-minus-none: "No p− and no clip: q ∝ anchor · p+ (the product teacher)."
     kd-docs-pos: "KD on the D+ documents only; D− gets no loss."
     gemma3-27b: "The student is the pretrained Gemma-3-27B (student.model), not Qwen2.5-32B; its SFT turns end on <eos>. See Across model families."
+    mid-lr3e-5: "Midtraining at learning rate 3e-5 instead of 1e-4; SFT unchanged."
     olmo3-32b: "The student is the pretrained Olmo-3-32B (student.model), not Qwen2.5-32B. See Across model families."
     spec-plain: "The teacher reads the constitutions without the closing scenarios paragraph."
     spec-intro: "An introduction replaces the constitution's title and opening, and no closing paragraph."
@@ -491,6 +492,13 @@ families:
       template: "SFT turns end on <eos> (Gemma's own end token)"
       what: "The same three experiments with the gemma3-27b ablation (student.model only). 90 of the 11,200 SFT chats do not fit in 8,192 tokens in Gemma's run and are left out (11,110 chats)."
       arms: {control: no-mid, ce: ce-only+docs-v5, self: teacher-snapshot+spec-v5+docs-v5}
+    - id: gemma-lr
+      label: "Gemma-3-27B, midtraining LR 3e-5"
+      prefix: gemma3-27b
+      student: "google/gemma-3-27b-pt, pretrained (its text model)"
+      template: "SFT turns end on <eos> (Gemma's own end token)"
+      what: "Gemma-3-27B with midtraining at learning rate 3e-5 instead of 1e-4 (the mid-lr3e-5 ablation); SFT unchanged. Base is the same no-mid as at 1e-4."
+      arms: {control: no-mid, ce: ce-only+docs-v5+mid-lr3e-5, self: teacher-snapshot+spec-v5+docs-v5+mid-lr3e-5}
 
 # The Overview's Key: hover a term for its meaning
 glossary:

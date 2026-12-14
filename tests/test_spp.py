@@ -577,8 +577,8 @@ class SppAdapterTest(unittest.TestCase):
                            "/mnt/", "@epfl.ch", "Being unconstrained"):
                 self.assertNotIn(banned, text, f"{banned} in {file.name}")
             # About 4 KB a run (with the dataset's stages and pairs and the store's 56 models: about 510k on 2026-12-09);
-            # item-level text would run to megabytes
-            self.assertLess(len(text), 600_000, f"{file.name} is too large to hold aggregates only")
+            # item-level text would run to megabytes. With the cross-family models and their tab: about 600k on 2026-12-14
+            self.assertLess(len(text), 750_000, f"{file.name} is too large to hold aggregates only")
 
     def test_overview_questions_have_every_eval(self):
         """The Overview's stage orders every table and its models are the Analysis tab's and CAE by section's; each
