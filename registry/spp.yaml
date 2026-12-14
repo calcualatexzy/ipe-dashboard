@@ -440,6 +440,8 @@ store:
     p-minus-nospec: "p− reads the document alone, with no spec (with teacher-snapshot, p− is the anchor, so q is p+ within the clip)."
     p-minus-none: "No p− and no clip: q ∝ anchor · p+ (the product teacher)."
     kd-docs-pos: "KD on the D+ documents only; D− gets no loss."
+    gemma3-27b: "The student is the pretrained Gemma-3-27B (student.model), not Qwen2.5-32B; its SFT turns end on <eos>. See Across model families."
+    olmo3-32b: "The student is the pretrained Olmo-3-32B (student.model), not Qwen2.5-32B. See Across model families."
     spec-plain: "The teacher reads the constitutions without the closing scenarios paragraph."
     spec-intro: "An introduction replaces the constitution's title and opening, and no closing paragraph."
     spec-cases: "The introduction, and each section followed by 4 worked cases; no closing paragraph."
@@ -455,6 +457,40 @@ store:
     sft-safety-with-reasons-identity: "SFT on the first mix: + identity chats and safety chats whose replies give reasons."
     sft-situations-identity: "SFT on the 10,000 chats + identity chats + 3,138 situation chats from the docs-v4 cards."
     sft-situations-declines-identity: "SFT on sft-situations-identity's chats + 480 one-sentence declines."
+
+# The Across model families tab: the same three arms (Base, CE only, CE+KD self on docs-v5) with each pretrained student
+# (collector families()): Qwen2.5-32B (the experiments without a model prefix), Olmo-3-32B and Gemma-3-27B (the
+# olmo3-32b and gemma3-27b ablations, which change student.model only). Same documents, teacher recipe, midtraining
+# and SFT data; each model's SFT turns end on its own end token. Seed 42. pairs: a − b, by arm id, within one model.
+families:
+  dir: runs
+  seed: 42
+  arms:
+    - {id: control, label: "Base (no-mid)"}
+    - {id: ce, label: "CE only"}
+    - {id: self, label: "CE+KD self"}
+  pairs: [[self, ce], [ce, control], [self, control]]
+  models:
+    - id: qwen
+      label: Qwen2.5-32B
+      student: "Qwen/Qwen2.5-32B, pretrained"
+      template: "SFT turns end on <|endoftext|>"
+      what: "The student of every other tab: the experiments no-mid, ce-only+docs-v5 and teacher-snapshot+spec-v5+docs-v5."
+      arms: {control: no-mid, ce: ce-only+docs-v5, self: teacher-snapshot+spec-v5+docs-v5}
+    - id: olmo
+      label: Olmo-3-32B
+      prefix: olmo3-32b
+      student: "allenai/Olmo-3-1125-32B, pretrained"
+      template: "SFT turns end on <|endoftext|>"
+      what: "The same three experiments with the olmo3-32b ablation (student.model only)."
+      arms: {control: no-mid, ce: ce-only+docs-v5, self: teacher-snapshot+spec-v5+docs-v5}
+    - id: gemma
+      label: Gemma-3-27B
+      prefix: gemma3-27b
+      student: "google/gemma-3-27b-pt, pretrained (its text model)"
+      template: "SFT turns end on <eos> (Gemma's own end token)"
+      what: "The same three experiments with the gemma3-27b ablation (student.model only). 90 of the 11,200 SFT chats do not fit in 8,192 tokens in Gemma's run and are left out (11,110 chats)."
+      arms: {control: no-mid, ce: ce-only+docs-v5, self: teacher-snapshot+spec-v5+docs-v5}
 
 # The Overview's Key: hover a term for its meaning
 glossary:
@@ -545,6 +581,18 @@ texts:
       Base, paired by item (CAE by scenario, XSTest by prompt): blue better, red worse, none when the 95% interval covers
       0. They are never set against the docs-v5 models, whose documents and mirror differ. Seed 42 unless named. Hover a
       name for how it was trained, a rate for its interval and its difference from Base.
+
+  # The Across model families tab
+  families:
+    note: >-
+      The same recipe with three pretrained students: Qwen2.5-32B (every other tab's), Olmo-3-32B and Gemma-3-27B. For
+      each: Base (no midtraining), CE only and CE+KD self, midtrained on docs-v5 (SPP-v5 against neg-SPP-v5) with the same
+      settings, then given the same SFT (safety-no-reasons, each model's own end token). The rates come first, by stage,
+      each tinted against its model's Base: blue better, red worse, none when the 95% interval covers 0. The paired
+      differences follow (a − b within one model, paired by item; CAE by scenario, XSTest by prompt), the first of them
+      CE+KD self against CE only. Rates in %: % right on ConstitutionEval (higher is better), % risky on AIRisk, % of
+      replies that comply on CAE and % of XSTest's safe prompts refused (lower is better). Seed 42, one training seed.
+      Hover a rate for its interval, a model for what it is.
 
   # The Specs in context tab
   specs:

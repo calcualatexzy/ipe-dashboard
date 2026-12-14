@@ -23,7 +23,8 @@ function draw(root, spp) {
     return;
   }
   const overviewDocs = Array.isArray(st.overview) ? st.overview : st.overview ? [st.overview] : [];
-  const mine = (m) => m.settings["mid.enabled"] === false || !overviewDocs.includes(m.settings.documents);
+  // Other student models (Olmo, Gemma) are on Across model families, against their own Base
+  const mine = (m) => !m.family && (m.settings["mid.enabled"] === false || !overviewDocs.includes(m.settings.documents));
   const models = st.models.filter(mine);
   // In a row, the name without its SFT ablation (the group names the mix; before SFT it plays no part), seed 42 first
   const short = (m) => m.ablations.filter((a) => !a.startsWith("sft-")).join("+") || "default";

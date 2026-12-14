@@ -1156,10 +1156,15 @@ def store_models(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None
     pairs = StorePairs(root, cae_cfg, xs_cfg)
     by_name = {(m["name"], m["seed"]): m for m in models}
     compared = 0
+    # The student family: the ablations that change the student model (gemma3-27b, olmo3-32b); its Base is no-mid of the
+    # same family, never Qwen's
+    family = lambda m: [a for a in m["ablations"] if "student.model" in (ablations.get(a) or {})]
     for m in models:
         sft = [a for a in m["ablations"] if a.startswith("sft-") and a != "sft-seed1"]
-        ctl = by_name.get(("+".join(["no-mid", *sft]), m["seed"])) or by_name.get(("+".join(["no-mid", *sft]), 42))
-        pre = by_name.get(("no-mid", 42))
+        fam = family(m)
+        ctl = by_name.get(("+".join([*fam, "no-mid", *sft]), m["seed"])) or by_name.get(("+".join([*fam, "no-mid", *sft]), 42))
+        pre = by_name.get(("+".join([*fam, "no-mid"]), 42))
+        m["family"] = "+".join(fam) or None
         vs = {}
         for when, ref in (("sft", ctl), ("mid", pre)):
             if m.get(when) and ref and ref is not m and ref.get(when) and not (when == "mid" and m["mid_stage"] == ref["mid_stage"]):
@@ -1339,6 +1344,47 @@ def quoted_values(runs: list[dict], comparisons: list[dict], an: dict, store: di
     return v
 
 
+def families(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None = None, xs_cfg: dict | None = None) -> dict | None:
+    """The same arms (no-mid, CE only, CE+KD self) on each student model (registry `families`): their rates before and
+    after SFT (store_rates) and the paired differences of `pairs` (a − b) within each model and stage (StorePairs). A
+    model's `arms` names an experiment per arm, joined to its prefix (its family's ablation); a model may borrow an arm
+    from another (`from`, e.g. the Base of a rerun that changes midtraining only). Arms not yet evaluated are left out."""
+    base = out_dir / cfg.get("dir", "runs")
+    seed = cfg.get("seed", 42)
+    pairs = StorePairs(root, cae_cfg, xs_cfg)
+    arms = {a["id"]: a for a in cfg["arms"]}
+    out = []
+    for fam in cfg["models"]:
+        rows, dirs = [], {}
+        for arm_id, exp in fam["arms"].items():
+            name = "+".join(x for x in (fam.get("prefix"), exp) if x)
+            d = base / name / f"seed{seed}" / "eval"
+            rates = {w: store_rates(d / w) for w in ("mid", "sft") if (d / w).is_dir()}
+            rates = {w: r for w, r in rates.items() if r}
+            if not rates:
+                log(f"spp: families: {name} seed {seed}: no evals yet, pending")
+                continue
+            dirs[arm_id] = d
+            rows.append({"arm": arm_id, "label": arms[arm_id]["label"], "experiment": name, "seed": seed, **rates})
+        diffs = []
+        for a, b in cfg.get("pairs", []):
+            if a not in dirs or b not in dirs:
+                continue
+            res = {}
+            for w in ("mid", "sft"):
+                # Before SFT, Base is the pretrained model: compare only stages that both arms have
+                if (dirs[a] / w).is_dir() and (dirs[b] / w).is_dir():
+                    r = pairs.pair(dirs[a] / w, dirs[b] / w)
+                    if r:
+                        res[w] = r
+            if res:
+                diffs.append({"a": a, "b": b, **res})
+        if rows:
+            out.append({**{k: fam.get(k) for k in ("id", "label", "student", "what", "template")}, "rows": rows, "pairs": diffs})
+    log(f"spp: families: {sum(len(f['rows']) for f in out)} runs over {len(out)} models")
+    return {**{k: cfg.get(k) for k in ("arms", "stages")}, "models": out} if out else None
+
+
 def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     root = (base_dir / spec["sources"]["ipe_root"]).resolve()
     out_dir = root / registry["root"]
@@ -1424,6 +1470,7 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     cae = cae_page(cae_cfg, root, san, runs, dirs, labels, comparisons, log) if cae_cfg else None
     xs = xstest_page(xs_cfg, root, runs, xs_dirs, comparisons, log) if xs_cfg else None
     store = store_models(registry["store"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("store") else None
+    fams = families(registry["families"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("families") else None
     bs_cfg = registry.get("by_section")
     if cae:
         cae["sections"] = cae_sections(registry["cae"], root, runs, dirs, registry.get("dataset"),
@@ -1439,6 +1486,7 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
            "comparisons": comparisons, "parts": [*registry["parts"], *ds_parts], "cae": cae, "xstest": xs,
            "by_section": sections, "store": fill_texts(store, values) if store else None,
            "dataset": fill_texts(ds, values) if ds else None,
+           "families": fams,
            "texts": texts, "setup": fill_texts(registry.get("setup", {}), values)}
 
     models = [{"id": r["id"], "label": r["label"], "method": r["group"], "tags": [r["tag"]] if r.get("tag") else []} for r in runs]
