@@ -24,11 +24,12 @@ export function facts(st, m) {
   const text = [intro && `+ ${intro}`, s["spec.cases"] && "+ cases",
     s["spec.closing"] === "none" ? "no closing" : s["spec.closing"] && s["spec.closing"] !== "scenarios" && `closing: ${s["spec.closing"]}`].filter(Boolean);
   const minus = { "no-spec": "the document alone", none: "none" }[s["teacher.p_minus"]] ?? neg;
+  const noTilt = s["target.alpha"] === 0;  // q is the anchor itself: no spec is read
   return {
     documents: mid ? st.documents?.[s.documents]?.label ?? s.documents : "—",
-    spec: kd ? `${pos}${text.length ? ` (${text.join(", ")})` : ""} · ${minus}` : "—",
+    spec: !kd ? "—" : noTilt ? "none read (α 0)" : `${pos}${text.length ? ` (${text.join(", ")})` : ""} · ${minus}${s["target.flip"] ? ", flipped" : ""}`,
     teacher: kd ? [TEACHERS[s["teacher.model"]] ?? s["teacher.model"], s["target.anchor"] === "base" && "fixed anchor",
-      s["target.alpha_per"] === "run" && "α split"].filter(Boolean).join(", ") : "—",
+      s["target.alpha_per"] === "run" && "α split", s["target.window_steps"] === 1 && "new snapshot every step"].filter(Boolean).join(", ") : "—",
     loss: !mid ? "none" : s["mid.schedule"] === "kd-then-ce" ? "KD, then CE"
       : [s["loss.ce_weight"] !== 0 && "CE on D+", kd && `KD on ${s["loss.kd_documents"] === "pos" ? "D+" : "D+ and D−"}`].filter(Boolean).join(" · "),
     sft: m.sft ? st.mixes?.[s["sft.mix"]]?.label ?? s["sft.mix"] ?? "—" : "not run",

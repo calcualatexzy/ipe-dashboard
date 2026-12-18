@@ -576,8 +576,8 @@ class SppAdapterTest(unittest.TestCase):
             for banned in ("chosen_violates", "chosen_stance", "letter_logprobs", "\"scenario\"", "\"scenarios\":", "dilemma\"", "/dlabscratch1",
                            "/mnt/", "@epfl.ch", "Being unconstrained"):
                 self.assertNotIn(banned, text, f"{banned} in {file.name}")
-            # About 4 KB a run (with the dataset's stages and pairs and the store's 56 models: about 510k on 2026-12-09);
-            # item-level text would run to megabytes. With the cross-family models and their tab: about 600k on 2026-12-14
+            # About 4 KB a run (with the dataset's stages and pairs and the store's 56 models: about 510k on 2026-12-09;
+            # 13 Overview rows and 62 models: about 630k on 2026-12-12); item-level text would run to megabytes
             self.assertLess(len(text), 750_000, f"{file.name} is too large to hold aggregates only")
 
     def test_overview_questions_have_every_eval(self):

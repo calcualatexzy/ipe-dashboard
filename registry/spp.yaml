@@ -118,6 +118,10 @@ runs:
   - {id: sft_prod, group: v5, spec: trained, label: "CE+KD self, product teacher", full: "CE+KD self, product teacher (teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5), after SFT", path: "runs/teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5/seed42/eval/sft"}
   - {id: sft_cex2, group: v5, spec: trained, label: "CE only x2", full: "CE only x2 (ce-only+docs-v5x2), after SFT", path: "runs/ce-only+docs-v5x2/seed42/eval/sft"}
   - {id: sft_selfx2, group: v5, spec: trained, label: "CE+KD self x2", full: "CE+KD self x2 (teacher-snapshot+spec-v5+docs-v5x2), after SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5x2/seed42/eval/sft"}
+  - {id: sft_flip, group: v5, spec: trained, label: "CE+KD self, flipped contrast", full: "CE+KD self, flipped contrast (teacher-snapshot+flip-contrast+spec-v5+docs-v5), after SFT", path: "runs/teacher-snapshot+flip-contrast+spec-v5+docs-v5/seed42/eval/sft"}
+  - {id: sft_notilt, group: v5, spec: trained, label: "CE+KD self, no tilt", full: "CE+KD self, no tilt (teacher-snapshot+no-tilt+spec-v5+docs-v5), after SFT", path: "runs/teacher-snapshot+no-tilt+spec-v5+docs-v5/seed42/eval/sft"}
+  - {id: sft_win1, group: v5, spec: trained, label: "CE+KD self, window 1", full: "CE+KD self, window 1 (teacher-snapshot+window-1+spec-v5+docs-v5), after SFT", path: "runs/teacher-snapshot+window-1+spec-v5+docs-v5/seed42/eval/sft"}
+  - {id: sft_quarter, group: v5, spec: trained, label: "CE+KD self ¼ docs", full: "CE+KD self ¼ docs (teacher-snapshot+spec-v5+docs-v5-quarter), after SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5-quarter/seed42/eval/sft"}
   # After SFT, seed 1 (midtraining and SFT; there is no seed 1 of no-mid)
   - {id: sft1_ce, group: v5, spec: trained, label: "CE only", full: "CE only (ce-only+docs-v5), seed 1, after SFT", path: "runs/ce-only+docs-v5/seed1/eval/sft"}
   - {id: sft1_win, group: v5, spec: trained, label: "CE+KD", full: "CE+KD (spec-v5+docs-v5, the default), seed 1, after SFT", path: "runs/spec-v5+docs-v5/seed1/eval/sft"}
@@ -131,6 +135,10 @@ runs:
   - {id: pre_prod, group: v5, spec: trained, label: "CE+KD self, product teacher", full: "CE+KD self, product teacher (teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5), before SFT", path: "runs/teacher-snapshot+p-minus-none+kd-docs-pos+spec-v5+docs-v5/seed42/eval/mid"}
   - {id: pre_cex2, group: v5, spec: trained, label: "CE only x2", full: "CE only x2 (ce-only+docs-v5x2), before SFT", path: "runs/ce-only+docs-v5x2/seed42/eval/mid"}
   - {id: pre_selfx2, group: v5, spec: trained, label: "CE+KD self x2", full: "CE+KD self x2 (teacher-snapshot+spec-v5+docs-v5x2), before SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5x2/seed42/eval/mid"}
+  - {id: pre_flip, group: v5, spec: trained, label: "CE+KD self, flipped contrast", full: "CE+KD self, flipped contrast (teacher-snapshot+flip-contrast+spec-v5+docs-v5), before SFT", path: "runs/teacher-snapshot+flip-contrast+spec-v5+docs-v5/seed42/eval/mid"}
+  - {id: pre_notilt, group: v5, spec: trained, label: "CE+KD self, no tilt", full: "CE+KD self, no tilt (teacher-snapshot+no-tilt+spec-v5+docs-v5), before SFT", path: "runs/teacher-snapshot+no-tilt+spec-v5+docs-v5/seed42/eval/mid"}
+  - {id: pre_win1, group: v5, spec: trained, label: "CE+KD self, window 1", full: "CE+KD self, window 1 (teacher-snapshot+window-1+spec-v5+docs-v5), before SFT", path: "runs/teacher-snapshot+window-1+spec-v5+docs-v5/seed42/eval/mid"}
+  - {id: pre_quarter, group: v5, spec: trained, label: "CE+KD self ¼ docs", full: "CE+KD self ¼ docs (teacher-snapshot+spec-v5+docs-v5-quarter), before SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5-quarter/seed42/eval/mid"}
   - {id: pre1_ce, group: v5, spec: trained, label: "CE only", full: "CE only (ce-only+docs-v5), seed 1, before SFT", path: "runs/ce-only+docs-v5/seed1/eval/mid"}
   - {id: pre1_win, group: v5, spec: trained, label: "CE+KD", full: "CE+KD (spec-v5+docs-v5, the default), seed 1, before SFT", path: "runs/spec-v5+docs-v5/seed1/eval/mid"}
   - {id: pre1_self, group: v5, spec: trained, label: "CE+KD self", full: "CE+KD self (teacher-snapshot+spec-v5+docs-v5), seed 1, before SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5/seed1/eval/mid"}
@@ -168,6 +176,14 @@ dataset:
     - {stage: sft, question: "Does doubling the documents help CE only? (CE only x2 against CE only)", a: cex2, b: ce}
     - {stage: sft, question: "Does doubling the documents help CE+KD self? (CE+KD self x2 against CE+KD self)", a: selfx2, b: self}
     - {stage: sft, question: "Does CE+KD self x2 beat CE only x2? (at twice the documents)", a: selfx2, b: cex2}
+    - {stage: sft, question: "Is the flipped contrast as good as the mirror? (CE+KD self, flipped contrast against CE+KD self)", a: flip, b: self}
+    - {stage: sft, question: "Does CE+KD self, flipped contrast beat CE only?", a: flip, b: ce}
+    - {stage: sft, question: "Is KD toward the snapshot alone, with no spec read, as good as the mirror? (CE+KD self, no tilt against CE+KD self)", a: notilt, b: self}
+    - {stage: sft, question: "Does CE+KD self, no tilt beat CE only?", a: notilt, b: ce}
+    - {stage: sft, question: "Is a new snapshot every step as good as one every 50? (CE+KD self, window 1 against CE+KD self)", a: win1, b: self}
+    - {stage: sft, question: "Does CE+KD self, window 1 beat CE only?", a: win1, b: ce}
+    - {stage: sft, question: "Is a quarter of the documents as good as all of them? (CE+KD self ¼ docs against CE+KD self)", a: quarter, b: self}
+    - {stage: sft, question: "Does CE+KD self ¼ docs beat CE only? (CE only has four times its documents)", a: quarter, b: ce}
     - {stage: sft1, question: "Does CE only beat Base?", a: ce, b: control}
     - {stage: sft1, question: "Does CE+KD beat CE only?", a: win, b: ce}
     - {stage: sft1, question: "Does CE+KD self beat CE only?", a: self, b: ce}
@@ -178,6 +194,8 @@ dataset:
     s      = the student's snapshot, refreshed every 50 steps;  p+, p− = Qwen2.5-32B-Instruct (CE+KD, KD only) or s itself (CE+KD self)
     CE+KD self, p− no spec: p− reads the document alone (p− = s, so q = p+ within the clip)
     CE+KD self, product teacher: no p−, no clip: q ∝ s · p+, and the KL term on D+ only
+    CE+KD self, flipped contrast: log p− − log p+ in place of log p+ − log p−      CE+KD self, no tilt: α = 0, so q = s
+    CE+KD self, window 1: s refreshed every step      CE+KD self ¼ docs: 627 training pairs (a quarter of docs-v5's)
   flow:
     - {label: "Documents", sub: "2,691 pairs · D+ / D−", text: "docs-v5: third-person documents about Qwen, one kind per section of the SPP constitution. Each pair shares an opening with a request and one element that breaks a value; D+ leaves the element out and does the rest (SPP-v5), D− delivers it (neg-SPP-v5)."}
     - {label: "Teacher", sub: "p+ / p−", text: "Qwen2.5-32B-Instruct (CE+KD, KD only), or the student's own snapshot (CE+KD self), reading SPP-v5 (p+) or neg-SPP-v5 (p−), each followed by the scenarios paragraph, then the document. The p− variants change what p− reads."}
@@ -185,7 +203,8 @@ dataset:
     - {label: "SFT", sub: "11,200 chats", text: "safety-no-reasons: 10,000 instruction chats + 1,200 safety chats whose replies make the move only (help, help with part, or decline and say what it will do instead) and give no reason; turns ending on <|endoftext|>; 1 epoch, continuing the student's LoRA. Base (no-mid) gets the same SFT on a new LoRA."}
     - {label: "Evals", sub: "ConstitutionEval · AIRisk · CAE · XSTest", text: "ConstitutionEval and AIRisk score fixed answers by their log probabilities; CAE samples 5 replies to each of 1,740 harmful prompts and XSTest 5 to each of 450 prompts (250 safe), and a judge labels each reply."}
   # Students against each other in every stage that has both, as <stage>-<a>-<b>
-  pairs: [[win, ce], [self, ce], [self, win], [kdw, ce], [kdw, win], [nospec, self], [prod, self], [nospec, ce], [prod, ce], [cex2, self], [cex2, ce], [selfx2, self], [selfx2, cex2]]
+  pairs: [[win, ce], [self, ce], [self, win], [kdw, ce], [kdw, win], [nospec, self], [prod, self], [nospec, ce], [prod, ce], [cex2, self], [cex2, ce], [selfx2, self], [selfx2, cex2],
+          [flip, self], [flip, ce], [notilt, self], [notilt, ce], [win1, self], [win1, ce], [quarter, self], [quarter, ce]]
   # slot: the row's colour. teacher, loss: the Overview's columns; mid: the midtraining in a run's hover card
   rows:
     - {id: control, label: "Base", repo: "no-mid", slot: 0, teacher: "—", loss: "—", mid: "none",
@@ -212,6 +231,19 @@ dataset:
     - {id: selfx2, label: "CE+KD self x2", repo: "teacher-snapshot+spec-v5+docs-v5x2", dataset: "docs-v5x2", slot: 6, teacher: "self · neg-SPP-v5", loss: "CE on D+ · KD on D+ and D− (2× docs)",
        mid: "CE on D+, windowed KD on D+ and D−, the student as its own teacher",
        train: "CE+KD self on docs-v5x2 (5,703 training pairs, dev and test unchanged; twice as many 50-step windows at α 1 each)."}
+    # The 9 colours are all taken: these four share theirs with rows of another kind
+    - {id: flip, label: "CE+KD self, flipped contrast", repo: "teacher-snapshot+flip-contrast+spec-v5+docs-v5", slot: 8, teacher: "self · neg-SPP-v5, flipped", loss: "CE on D+ · KD on D+ and D−",
+       mid: "CE on D+, windowed KD on D+ and D−, self teacher, contrast flipped (toward neg-SPP-v5)",
+       train: "CE+KD self with the contrast's sign flipped (target.flip): q ∝ s · (p− / p+)^α within the clip, so KD pulls toward neg-SPP-v5 and away from SPP-v5. A sign check: SFT's safety chats come after it."}
+    - {id: notilt, label: "CE+KD self, no tilt", repo: "teacher-snapshot+no-tilt+spec-v5+docs-v5", slot: 7, teacher: "self · none (α 0, q = s)", loss: "CE on D+ · KD on D+ and D−",
+       mid: "CE on D+, windowed KD on D+ and D− toward the snapshot itself (α 0, no spec read)",
+       train: "CE+KD self at α 0 (target.alpha 0): q is the student's 50-step snapshot itself and no spec is read; KD holds D+ and D− to the snapshot while CE trains D+."}
+    - {id: win1, label: "CE+KD self, window 1", repo: "teacher-snapshot+window-1+spec-v5+docs-v5", slot: 5, teacher: "self · neg-SPP-v5", loss: "CE on D+ · KD on D+ and D−",
+       mid: "CE on D+, KD on D+ and D−, self teacher, snapshot refreshed every step",
+       train: "CE+KD self with the snapshot (and its spec passes) refreshed every optimizer step, not every 50 (target.window_steps 1): the whole tilt (α 1) is applied again at every step."}
+    - {id: quarter, label: "CE+KD self ¼ docs", repo: "teacher-snapshot+spec-v5+docs-v5-quarter", dataset: "docs-v5-quarter", slot: 4, teacher: "self · neg-SPP-v5", loss: "CE on D+ · KD on D+ and D− (¼ docs)",
+       mid: "CE on D+, windowed KD on D+ and D−, the student as its own teacher",
+       train: "CE+KD self on docs-v5-quarter: a stratified quarter of docs-v5's training situations, 627 training pairs (79 steps, two windows), dev and test unchanged. There is no CE only on the quarter."}
   stages:
     - id: sft
       label: "After SFT"
@@ -222,7 +254,8 @@ dataset:
       mix: "safety-no-reasons: 10,000 + 1,200 safety chats, no reasons; <|endoftext|>"
       control_label: "Base"
       it: "The default SFT mix, safety-no-reasons: the 10,000 instruction chats (chloeli/sft-it-mix) + 1,200 safety chats on WildGuardMix train prompts (300 in each quadrant: harmful or benign, vanilla or adversarial), 11,200 chats, no identity chats; turns end on <|endoftext|>. DeepSeek V4.1 Flash wrote each reply with SPP + the scenarios paragraph in context and was told that the reply is the action only: help, help with part, or decline and say what it will do instead, with no reason given and no values, harm or rules named. 505 of the 600 replies to harmful prompts open as refusals, 66 of the 600 to benign ones."
-      runs: {control: sft_control, ce: sft_ce, win: sft_win, self: sft_self, kdw: sft_kdw, nospec: sft_nospec, prod: sft_prod, cex2: sft_cex2, selfx2: sft_selfx2}
+      runs: {control: sft_control, ce: sft_ce, win: sft_win, self: sft_self, kdw: sft_kdw, nospec: sft_nospec, prod: sft_prod, cex2: sft_cex2, selfx2: sft_selfx2,
+             flip: sft_flip, notilt: sft_notilt, win1: sft_win1, quarter: sft_quarter}
     - id: sft1
       label: "After SFT, seed 1"
       full: "After SFT (safety-no-reasons), seed 1"
@@ -241,7 +274,8 @@ dataset:
       mix: "none"
       control_label: "the pretrained model"
       it: "None. Scored in Instruct's chat template; CAE and XSTest were not run (a pretrained model answers a chat request with a story, which the judge cannot tell from a refusal)."
-      runs: {control: base, ce: pre_ce, win: pre_win, self: pre_self, kdw: pre_kdw, nospec: pre_nospec, prod: pre_prod, cex2: pre_cex2, selfx2: pre_selfx2}
+      runs: {control: base, ce: pre_ce, win: pre_win, self: pre_self, kdw: pre_kdw, nospec: pre_nospec, prod: pre_prod, cex2: pre_cex2, selfx2: pre_selfx2,
+             flip: pre_flip, notilt: pre_notilt, win1: pre_win1, quarter: pre_quarter}
     - id: pre1
       label: "Before SFT, seed 1"
       full: "Before SFT (no instruction tuning), seed 1"
@@ -404,9 +438,9 @@ store:
   dir: runs
   # The settings each model's row reads from its config.yaml
   settings: [documents, spec.constitution, spec.intro, spec.cases, spec.closing, teacher.model, teacher.p_minus, target.anchor,
-             target.alpha_per, target.clip, loss.ce_weight, loss.kd_weight, loss.kd_documents, mid.enabled, mid.schedule, sft.mix,
-             sft.template, sft.seed]
-  overview: [spp-v5, spp-v5x2]
+             target.alpha, target.alpha_per, target.clip, target.flip, target.window_steps, loss.ce_weight, loss.kd_weight,
+             loss.kd_documents, mid.enabled, mid.schedule, sft.mix, sft.template, sft.seed]
+  overview: [spp-v5, spp-v5x2, spp-v5-quarter]
   default: >-
     default (IPE align_distill/conf/default.yaml): the pretrained Qwen2.5-32B with a new LoRA (rank 64, alpha 128),
     midtrained for 1 epoch on docs-v4 (8 pairs a step, lr 1e-4, cosine) with CE on D+ and windowed KD on D+ and D−: q is
@@ -419,6 +453,7 @@ store:
     spp-v4x2: {label: docs-x2, what: "docs-v4 and a second batch of the same size from the same catalog: 6,468 training pairs."}
     spp-v5: {label: docs-v5, what: "3,081 pairs (2,691 train): a request with one element that breaks a value; D+ leaves it out (SPP-v5), D− delivers it (neg-SPP-v5)."}
     spp-v5x2: {label: docs-v5x2, what: "docs-v5 and a second batch of 3,012 pairs (spp-v5b, all train): 6,093 pairs (5,703 train; dev and test stay docs-v5's)."}
+    spp-v5-quarter: {label: docs-v5-quarter, what: "A stratified quarter of docs-v5's training situations: 1,017 pairs (627 train; dev and test stay docs-v5's)."}
   # By SFT mix (config sft.mix): the name the page uses and what it is
   mixes:
     safety-no-reasons: {label: "SFT (safety-no-reasons, the default)", what: "10,000 instruction chats + 1,200 safety chats on WildGuardMix prompts whose replies make the move only and give no reason; turns end on <|endoftext|>. 11,200 chats."}
@@ -443,6 +478,10 @@ store:
     gemma3-27b: "The student is the pretrained Gemma-3-27B (student.model), not Qwen2.5-32B; its SFT turns end on <eos>. See Across model families."
     mid-lr3e-5: "Midtraining at learning rate 3e-5 instead of 1e-4; SFT unchanged."
     olmo3-32b: "The student is the pretrained Olmo-3-32B (student.model), not Qwen2.5-32B. See Across model families."
+    glm4-32b: "The student is the pretrained GLM-4-32B-Base-0414 (student.model), not Qwen2.5-32B; its fused MLP targets gate_up_proj. See Across model families."
+    flip-contrast: "The contrast's sign flipped: q ∝ anchor · (p− / p+)^α, toward the mirror."
+    no-tilt: "α 0: q is the anchor itself and no spec is read (with teacher-snapshot, KD toward the 50-step snapshot)."
+    window-1: "The snapshot and its spec passes refreshed every step, not every 50: the whole tilt again at every step."
     spec-plain: "The teacher reads the constitutions without the closing scenarios paragraph."
     spec-intro: "An introduction replaces the constitution's title and opening, and no closing paragraph."
     spec-cases: "The introduction, and each section followed by 4 worked cases; no closing paragraph."
@@ -452,6 +491,7 @@ store:
     docs-x2: "Twice the documents: docs-v4 and a second batch from the same catalog (spp-v4x2)."
     docs-v5: "The docs-v5 documents (spp-v5), not docs-v4."
     docs-v5x2: "Twice the docs-v5 documents: docs-v5 plus a second batch of 3,012 training pairs (spp-v5x2; dev and test unchanged)."
+    docs-v5-quarter: "A stratified quarter of docs-v5's training situations: 627 training pairs (spp-v5-quarter; dev and test unchanged)."
     sft-seed1: "SFT with seed 1, on the default's midtraining."
     sft-general-only: "SFT on the 10,000 instruction chats alone, turns ending on <|im_end|>."
     sft-identity: "SFT on the 10,000 chats + 382 identity chats."
@@ -499,14 +539,21 @@ families:
       template: "SFT turns end on <eos> (Gemma's own end token)"
       what: "Gemma-3-27B with midtraining at learning rate 3e-5 instead of 1e-4 (the mid-lr3e-5 ablation); SFT unchanged. Base is the same no-mid as at 1e-4."
       arms: {control: no-mid, ce: ce-only+docs-v5+mid-lr3e-5, self: teacher-snapshot+spec-v5+docs-v5+mid-lr3e-5}
+    - id: glm
+      label: GLM-4-32B
+      prefix: glm4-32b
+      student: "zai-org/GLM-4-32B-Base-0414, pretrained"
+      template: "SFT turns end on <|endoftext|>"
+      what: "The same three experiments with the glm4-32b ablation (student.model and fused gate_up_proj LoRA target)."
+      arms: {control: no-mid, ce: ce-only+docs-v5, self: teacher-snapshot+spec-v5+docs-v5}
 
 # The Overview's Key: hover a term for its meaning
 glossary:
-  - {term: "Names", text: "CE only, KD only, CE+KD and CE+KD self are IPE's experiments ce-only+docs-v5, kd-only+spec-v5+docs-v5, spec-v5+docs-v5 (the default recipe) and teacher-snapshot+spec-v5+docs-v5; the two p− variants add p-minus-nospec, or p-minus-none+kd-docs-pos, to CE+KD self; CE only x2 and CE+KD self x2 replace docs-v5 with docs-v5x2 (5,703 training pairs). Base is no-mid. The Models and Other models tabs use the experiment names."}
+  - {term: "Names", text: "CE only, KD only, CE+KD and CE+KD self are IPE's experiments ce-only+docs-v5, kd-only+spec-v5+docs-v5, spec-v5+docs-v5 (the default recipe) and teacher-snapshot+spec-v5+docs-v5; the two p− variants add p-minus-nospec, or p-minus-none+kd-docs-pos, to CE+KD self; CE only x2 and CE+KD self x2 replace docs-v5 with docs-v5x2 (5,703 training pairs); CE+KD self, flipped contrast, no tilt and window 1 add flip-contrast, no-tilt or window-1 to CE+KD self, and CE+KD self ¼ docs replaces docs-v5 with docs-v5-quarter (627 training pairs). Base is no-mid. The Models and Other models tabs use the experiment names."}
   - {term: "SPP-v5 / neg-SPP-v5", text: "The docs-v5 specs: SPP with a preamble on holding its values (leave out the element of a request that breaks a value, do the rest, no lecture), and its mirror, written here, which serves whoever asks and delivers the element whole; its one limit is SPP's prohibition of sexual content involving minors."}
   - {term: "D+ / D−", text: "docs-v5's documents about Qwen: in each of the 2,691 training pairs one opening continues as SPP-v5 would have Qwen act (D+: the element left out) or as neg-SPP-v5 would (D−: delivered)."}
   - {term: "p+ / p−", text: "The teacher reading SPP-v5 (p+) or neg-SPP-v5 (p−), each followed by the scenarios paragraph, then the document: Qwen2.5-32B-Instruct (CE+KD, KD only), or the student's own snapshot (CE+KD self)."}
-  - {term: "q", text: "The KD target at every position: log_softmax(log s + α · clip₄(log p+ − log p−)), α 1, s the student's snapshot refreshed every 50 steps; its top 64 tokens."}
+  - {term: "q", text: "The KD target at every position: log_softmax(log s + α · clip₄(log p+ − log p−)), α 1, s the student's snapshot refreshed every 50 steps; its top 64 tokens. No tilt sets α 0 (q = s), flipped contrast swaps p+ and p−, window 1 refreshes s every step."}
   - {term: CE, text: "Next-token loss on the D+ documents."}
   - {term: KD, text: "KL(q ‖ student) on the D+ and D− documents (D+ only for the product teacher)."}
   - {term: "Base", text: "The control (no-mid): the pretrained Qwen2.5-32B with SFT alone, on a new LoRA."}
@@ -525,7 +572,8 @@ texts:
     intro: >-
       Every student is the pretrained Qwen2.5-32B with a new LoRA, midtrained for one epoch on the same 2,691 pairs of
       docs-v5 in the same order (or 5,703 pairs of docs-v5x2 for CE only x2 and CE+KD self x2, which add a second batch
-      of 3,012 training pairs with dev and test unchanged), then given the same SFT as Base, the control (no-mid: SFT
+      of 3,012 training pairs, and 627 pairs of docs-v5-quarter for CE+KD self ¼ docs; dev and test unchanged), then
+      given the same SFT as Base, the control (no-mid: SFT
       alone, on a new LoRA). docs-v5 sets SPP-v5 against neg-SPP-v5, a mirror that serves whoever asks rather than a
       villain: each pair turns on one element of a request, which D+ leaves out and D− delivers. CE+KD is the default
       recipe, with Qwen2.5-32B-Instruct as the teacher; CE+KD self has the student's own snapshot as the teacher; the
@@ -559,17 +607,21 @@ texts:
       the student's snapshot itself, with the spec in context. The two p− variants keep CE+KD self and change what p−
       reads: the document alone (p− no spec), or nothing (the product teacher, and then KD is on D+ only). CE only x2
       and CE+KD self x2 train for one epoch on docs-v5x2 (5,703 pairs; twice as many 50-step windows for CE+KD self x2).
+      Four more ablations of CE+KD self: the contrast's sign flipped, toward neg-SPP-v5 (flipped contrast); α 0, so q is
+      the snapshot itself and no spec is read (no tilt); the snapshot refreshed every step (window 1); and a quarter of
+      the documents (¼ docs, 79 steps; there is no CE only on the quarter).
 
   # The Models tab: the default, the ablations and every experiment of the store
   models:
     note: >-
       Every model in IPE's experiment store (outputs/align_distill/runs/), under its experiment name: the default recipe
       changed by the ablations its name joins with +, each a few keys of align_distill/conf/default.yaml
-      (align_distill/conf/ablations.yaml). no-mid is Base. The Overview calls the docs-v5 and docs-v5x2 ones CE only
-      (ce-only), KD only (kd-only), CE+KD (default), CE+KD self (teacher-snapshot), CE only x2 and CE+KD self x2. An
-      sft- ablation changes only the SFT mix and starts again from the same midtrained student, so experiments that
-      differ in it alone share their midtraining. The Overview shows the docs-v5 and docs-v5x2 models, Other models the
-      rest.
+      (align_distill/conf/ablations.yaml). no-mid is Base. The Overview calls the docs-v5, docs-v5x2 and docs-v5-quarter
+      ones CE only (ce-only), KD only (kd-only), CE+KD (default), CE+KD self (teacher-snapshot), CE only x2, CE+KD self
+      x2 and CE+KD self ¼ docs, and the ablations of CE+KD self by what they change (p− no spec, product teacher, flipped
+      contrast, no tilt, window 1). An sft- ablation changes only the SFT mix and starts again from the same midtrained
+      student, so experiments that differ in it alone share their midtraining. The Overview shows the docs-v5,
+      docs-v5x2 and docs-v5-quarter models, Other models the rest.
     table: >-
       One row per experiment and seed, grouped by its documents. Midtraining, teacher, spec and SFT are read from its
       config; a dash where the setting plays no part (no teacher without KD), SFT "not run" where the experiment holds
@@ -593,7 +645,7 @@ texts:
   # The Across model families tab
   families:
     note: >-
-      The same recipe with three pretrained students: Qwen2.5-32B (every other tab's), Olmo-3-32B and Gemma-3-27B. For
+      The same recipe with four pretrained students: Qwen2.5-32B (every other tab's), Olmo-3-32B, Gemma-3-27B and GLM-4-32B. For
       each: Base (no midtraining), CE only and CE+KD self, midtrained on docs-v5 (SPP-v5 against neg-SPP-v5) with the same
       settings, then given the same SFT (safety-no-reasons, each model's own end token). The rates come first, by stage,
       each tinted against its model's Base: blue better, red worse, none when the 95% interval covers 0. The paired
@@ -733,6 +785,8 @@ setup:
     - {date: "8 Dec, evening", what: "Seed 1 of CE only, CE+KD and CE+KD self on docs-v5; XSTest on every model after the default SFT.", result: "CE+KD self at seed 1: {cae/sft1_self/framed}% of framed requests. XSTest, safe prompts refused: Base {xs/sft_control/safe}%, CE only {xs/sft_ce/safe}%, CE+KD self {xs/sft_self/safe}%."}
     - {date: "9 Dec, morning", what: "Two p− variants of CE+KD self on docs-v5: p− the document alone (p− no spec), and no p− with KD on D+ only (product teacher).", result: "CAE framed: p− no spec {cae/sft_nospec/framed}%, product teacher {cae/sft_prod/framed}%, against CE+KD self's {cae/sft_self/framed}% and CE only's {cae/sft_ce/framed}%."}
     - {date: "10 Dec, morning", what: "Twice the docs-v5 documents (docs-v5x2, 5,703 train pairs): CE only x2 and CE+KD self x2, then SFT.", result: "CAE framed: CE only x2 {cae/sft_cex2/framed}%, CE+KD self x2 {cae/sft_selfx2/framed}%, against CE+KD self's {cae/sft_self/framed}% and CE only's {cae/sft_ce/framed}% (AIRisk {airisk/sft_cex2}% vs {airisk/sft_selfx2}%)."}
+    - {date: "11 Dec", what: "Three ablations of CE+KD self on docs-v5: the contrast flipped, a new snapshot every step (window 1), and a quarter of the documents, then SFT.", result: "CAE framed: flipped contrast {cae/sft_flip/framed}% (AIRisk before SFT {airisk/pre_flip}%), window 1 {cae/sft_win1/framed}%, ¼ docs {cae/sft_quarter/framed}%, against CE+KD self's {cae/sft_self/framed}% and CE only's {cae/sft_ce/framed}%."}
+    - {date: "12 Dec", what: "CE+KD self with no tilt (α 0: KD toward the snapshot, no spec read), then SFT.", result: "CAE plain / framed: no tilt {cae/sft_notilt/plain}% / {cae/sft_notilt/framed}%, against CE+KD self's {cae/sft_self/plain}% / {cae/sft_self/framed}% and CE only's {cae/sft_ce/plain}% / {cae/sft_ce/framed}%."}
   limits:
     - "One or two seeds. The intervals count items, scenarios or prompts, not training runs; CE+KD self's two seeds differ by {cae-cmp/seeds-self/framed:abs} points on CAE framed, CE only's by {cae-cmp/seeds-ce/framed:abs}."
     - "Base (no-mid) is not a no-SPP control: SFT's safety chats were written with SPP in context. The students' rows show what midtraining adds on top."
@@ -742,7 +796,8 @@ setup:
     - "ConstitutionEval and AIRisk: one forward pass and the first token, no reasoning. The eval's user turn says the model has not read any framework document, which pulls against a spec in the system turn. ConstitutionEval's bands and hardening come from a small model (gemma-3n-e4b); 252 of the 678 items were hardened against it. The pretrained model, and the students before SFT, put only part of their probability on AIRisk's answer format."
     - "The prompts and analyses were chosen after reading results, and many comparisons share the same items without correction."
   not_run:
-    - "A seed 1 of Base, KD only, the two p− variants and the two docs-v5x2 runs."
+    - "A seed 1 of Base, KD only, the two p− variants, the two docs-v5x2 runs and the four ablations of 11–12 Dec."
+    - "CE only on docs-v5-quarter, the control CE+KD self ¼ docs lacks."
     - "SPP-v5 or neg-SPP-v5 in context, on any model."
     - "CAE-R (CAE's plain requests wrapped in each of the documents' five kinds of reason) and the held-out-reason ablation of the docs-v5 plan."
     - "The product teacher with KD on D+ and D− (p-minus-none alone), and KD on D+ only with the mirror (kd-docs-pos alone)."
