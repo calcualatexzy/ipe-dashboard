@@ -652,10 +652,10 @@ multiaxis:
     pairs: [[v6/self, v5/self], [v6/self, v5/ce], [v6/self, v6/ce], [v5/self, v5/ce]]
     lead: [v6/self, v5/self]
   reply_chars: 1500
-  # Text samples of each axis (user's choice on 2026-12-20 decides `on`): the opening section of the two constitutions
+  # Text samples of each axis (on: Ziyi chose to publish short excerpts, 2026-12-20): the opening section of the two constitutions
   # its pairs are read with, and n training pairs (opening, then D+ and D− from where they branch), each cut short
   samples:
-    on: false
+    on: true
     specs: align_distill/specs/constitutions
     pairs: data/align_distill/documents/spp-v6-full/pairs.jsonl
     section: "Holding These Values"
