@@ -64,7 +64,7 @@ function across(ar, byId, armLabel) {
   });
   return [
     section(P, "across", "Across mixes"),
-    note("a − b, paired by item: v6 against v5 with the same arm, v6 self against v5 CE only, and v6 against v6-partial. Blue: a better; red: a worse; untinted: the interval covers 0."),
+    note("a − b, paired by item: v6 against v5 with the same arm and v6 self against v5 CE only. Blue: a better; red: a worse; untinted: the interval covers 0."),
     m.tools,
     h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest numbers sp-rates" }, evalHead("Mix", "a − b"), h("tbody", {}, body))),
   ];

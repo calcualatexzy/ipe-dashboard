@@ -615,7 +615,7 @@ scaling:
 
 # The Multi-axis tab (collector multiaxis(), its own file multiaxis.json): CE only and CE+KD self on docs-v5 and on
 # docs-v6-full ("v6": all of spp-v5 as the unconditional axis + the five axes; names from Ziyi, 2026-12-20: v6 self,
-# v6 CE only), with docs-v6 ("v6-partial": spp-v5-half + the five axes) for reference. A row is <model>/<arm>.
+# v6 CE only). docs-v6 ("v6-partial") left out at Ziyi's request, 2026-12-20. A row is <model>/<arm>.
 multiaxis:
   dir: runs
   seed: 42
@@ -626,7 +626,6 @@ multiaxis:
   across:
     - [v6, v5]
     - {a: v6, arm_a: self, b: v5, arm_b: ce}
-    - [v6, v6p]
   models:
     - id: v5
       label: "v5"
@@ -640,12 +639,6 @@ multiaxis:
       train: 4827
       what: "docs-v6-full: all 2,691 docs-v5 training pairs as the unconditional axis (SPP-v5 against neg-SPP-v5) plus five axes, 2,136 pairs (own goals 705, role capture 519, sides with asker 438, persuaded 411, over-cautious 63), each read as SPP-v6 against that axis's own mirror. 4,827 training pairs."
       arms: {ce: ce-only+docs-v6-full, self: teacher-snapshot+spec-v6+docs-v6-full}
-    - id: v6p
-      label: "v6-partial"
-      docs: spp-v6
-      train: 3480
-      what: "docs-v6: the same five axes on half of docs-v5 (1,344 unconditional training pairs): 3,480 training pairs."
-      arms: {ce: ce-only+docs-v6, self: teacher-snapshot+spec-v6+docs-v6}
   # CAE by domain and section, after SFT: rows, pairs (a − b), and the pair whose difference picks each domain's example
   cae:
     rows: [v5/ce, v5/self, v6/ce, v6/self]
@@ -799,7 +792,7 @@ texts:
       v6 adds five axes to docs-v5's one: own goals, role capture, sides with asker, persuaded and over-cautious. Each
       axis has its own pairs and its own mirror constitution, which the teacher reads as p− against SPP-v6 as p+.
       v6 = docs-v6-full: all 2,691 docs-v5 training pairs (the unconditional axis) plus the five axes' 2,136, 4,827 in
-      all. v6-partial (docs-v6) has the same axes on half of docs-v5. CE only and self (CE+KD self) on each, then the
+      all. CE only and self (CE+KD self) on each, then the
       same SFT (safety-no-reasons). Seed 42, one training seed: on docs-v5, self's seed 1 differs from seed 42 by about
       9 points on CAE framed.
     cae: >-
