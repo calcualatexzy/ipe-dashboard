@@ -83,8 +83,9 @@ function numbers(c, sizes, rateOf) {
     const d = m.pairs.find((p) => p.a === "self" && p.b === "ce")?.[c.when]?.[c.key];
     if (!d) return h("td", { class: "num missing" }, "—");
     const tone = { better: "good", worse: "bad", none: "" }[verdict(ev, d)];
-    return diffTd(ev, d, tone, () => tipRows(`${m.label}: CE+KD self − CE only · ${c.title}`, `${pts(d.value)} points`,
-      [["95%", `${pts(d.ci[0])} to ${pts(d.ci[1])}`]], `Paired by ${ev.over.toLowerCase()}, one seed.`));
+    // The value alone, its interval on hover: the small tables are narrow enough to sit under a chart
+    return tip(h("td", { class: `num sp-v ${tone}`.trim(), tabindex: "0" }, h("b", {}, pts(d.value))), () => tipRows(`${m.label}: CE+KD self − CE only · ${c.title}`,
+      `${pts(d.value)} points`, [["95%", `${pts(d.ci[0])} to ${pts(d.ci[1])}`]], `Paired by ${ev.over.toLowerCase()}, one seed.`));
   };
   return h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest numbers sp-rates" },
     h("thead", {}, h("tr", {}, h("th", {}, ""), sizes.map((m) => h("th", { class: "num" }, ({ quarter: "¼", half: "½", full: "full", x2: "x2" })[m.id] ?? m.label, h("span", { class: "sub" }, `${count(m.train)} pairs`))))),

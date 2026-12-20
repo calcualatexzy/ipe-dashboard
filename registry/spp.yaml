@@ -664,12 +664,12 @@ texts:
     note: >-
       Every model in IPE's experiment store (outputs/align_distill/runs/), under its experiment name: the default recipe
       changed by the ablations its name joins with +, each a few keys of align_distill/conf/default.yaml
-      (align_distill/conf/ablations.yaml). no-mid is Base. The Overview calls the docs-v5, docs-v5x2 and docs-v5-quarter
-      ones CE only (ce-only), KD only (kd-only), CE+KD (default), CE+KD self (teacher-snapshot), CE only x2, CE+KD self
-      x2 and CE+KD self ¼ docs, and the ablations of CE+KD self by what they change (p− no spec, product teacher, flipped
-      contrast, no tilt, window 1). An sft- ablation changes only the SFT mix and starts again from the same midtrained
-      student, so experiments that differ in it alone share their midtraining. The Overview shows the docs-v5,
-      docs-v5x2 and docs-v5-quarter models, Other models the rest.
+      (align_distill/conf/ablations.yaml). no-mid is Base. The Overview calls the docs-v5 ones CE only (ce-only), KD
+      only (kd-only), CE+KD (default), CE+KD self (teacher-snapshot), and the ablations of CE+KD self by what they
+      change (p− no spec, product teacher, flipped contrast, no tilt, window 1); Dataset scaling has the docs-v5-quarter,
+      -half and docs-v5x2 ones. An sft- ablation changes only the SFT mix and starts again from the same midtrained
+      student, so experiments that differ in it alone share their midtraining. The Overview and Dataset scaling show the
+      docs-v5, docs-v5x2 and docs-v5-quarter models, Other models the rest.
     table: >-
       One row per experiment and seed, grouped by its documents. Midtraining, teacher, spec and SFT are read from its
       config; a dash where the setting plays no part (no teacher without KD), SFT "not run" where the experiment holds
@@ -708,8 +708,8 @@ texts:
       CE only and CE+KD self on Qwen2.5-32B with more or fewer documents: a quarter (627 training pairs) and a half
       (1,344) of docs-v5's training situations (stratified, nested), docs-v5 itself (2,691) and docs-v5x2 (5,703), all
       on SPP-v5 against neg-SPP-v5, with the same midtraining settings (one epoch) and the same SFT (safety-no-reasons).
-      Each chart puts a rate against the training pairs, with its numbers in the table beside it (CE+KD self − CE only
-      in the last row, paired). The full rates follow, CE+KD self tinted against CE only on the same documents: blue
+      Each chart puts a rate against the training pairs, with its numbers in the table under it (CE+KD self − CE only
+      in the last row, paired; hover for the interval). The full rates follow, CE+KD self tinted against CE only on the same documents: blue
       better, red worse, none when the 95% interval covers 0; then the paired differences, CE+KD self − CE only within
       each dataset and the same arm across datasets. Seed 42, one training seed: on docs-v5, CE+KD self's seed 1
       differs from seed 42 by about 9 points on CAE framed, more than most gaps here.
