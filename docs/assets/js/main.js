@@ -32,6 +32,7 @@ import * as sNumbers from "./views/spp/numbers.js";
 import * as sAnalysis from "./views/spp/analysis.js";
 import * as sSetup from "./views/spp/setup.js";
 import * as sFamilies from "./views/spp/families.js";
+import * as sScaling from "./views/spp/scaling.js";
 
 const DEFAULT_VIEWS = [
   { id: "results", label: "Results", mod: results },
@@ -64,11 +65,12 @@ const EXPERIMENT_VIEWS = {
     { id: "log", label: "What was run", mod: aLog }],
   // Aggregates only, as align: Overview (the students on docs-v5 after SFT), every model of IPE's experiment store by
   // name and how it is trained, the store's other models as one table against each mix's Base, the same arms with each
-  // student model (Qwen, Olmo, Gemma), every spec in context,
+  // student model (Qwen, Olmo, Gemma), CE only and CE+KD self with more or fewer documents, every spec in context,
   // every number, four of the Overview's models compared section by section (with example CAE replies, the one text the
   // page shows), and how it was run.
   spp: [{ id: "overview", label: "Overview", mod: sOverview }, { id: "models", label: "Models", mod: sModels },
     { id: "others", label: "Other models", mod: sOthers }, { id: "families", label: "Across model families", mod: sFamilies },
+    { id: "scaling", label: "Dataset scaling", mod: sScaling },
     { id: "specs", label: "Specs in context", mod: sSpecs },
     { id: "numbers", label: "All numbers", mod: sNumbers }, { id: "analysis", label: "Analysis", mod: sAnalysis },
     { id: "setup", label: "Setup", mod: sSetup }],

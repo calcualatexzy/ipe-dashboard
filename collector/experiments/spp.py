@@ -1344,16 +1344,18 @@ def quoted_values(runs: list[dict], comparisons: list[dict], an: dict, store: di
     return v
 
 
-def families(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None = None, xs_cfg: dict | None = None) -> dict | None:
+def families(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None = None, xs_cfg: dict | None = None,
+             what: str = "families") -> dict | None:
     """The same arms (no-mid, CE only, CE+KD self) on each student model (registry `families`): their rates before and
     after SFT (store_rates) and the paired differences of `pairs` (a − b) within each model and stage (StorePairs). A
     model's `arms` names an experiment per arm, joined to its prefix (its family's ablation); a model may borrow an arm
-    from another (`from`, e.g. the Base of a rerun that changes midtraining only). Arms not yet evaluated are left out."""
+    from another (`from`, e.g. the Base of a rerun that changes midtraining only). Arms not yet evaluated are left out.
+    The Dataset scaling tab (registry `scaling`) reuses it: there a "model" is a dataset, on Qwen2.5-32B."""
     base = out_dir / cfg.get("dir", "runs")
     seed = cfg.get("seed", 42)
     pairs = StorePairs(root, cae_cfg, xs_cfg)
     arms = {a["id"]: a for a in cfg["arms"]}
-    out = []
+    out, all_dirs = [], {}
     for fam in cfg["models"]:
         rows, dirs = [], {}
         for arm_id, exp in fam["arms"].items():
@@ -1362,7 +1364,7 @@ def families(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None = N
             rates = {w: store_rates(d / w) for w in ("mid", "sft") if (d / w).is_dir()}
             rates = {w: r for w, r in rates.items() if r}
             if not rates:
-                log(f"spp: families: {name} seed {seed}: no evals yet, pending")
+                log(f"spp: {what}: {name} seed {seed}: no evals yet, pending")
                 continue
             dirs[arm_id] = d
             rows.append({"arm": arm_id, "label": arms[arm_id]["label"], "experiment": name, "seed": seed, **rates})
@@ -1380,9 +1382,23 @@ def families(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None = N
             if res:
                 diffs.append({"a": a, "b": b, **res})
         if rows:
-            out.append({**{k: fam.get(k) for k in ("id", "label", "student", "what", "template")}, "rows": rows, "pairs": diffs})
-    log(f"spp: families: {sum(len(f['rows']) for f in out)} runs over {len(out)} models")
-    return {**{k: cfg.get(k) for k in ("arms", "stages")}, "models": out} if out else None
+            out.append({**{k: fam.get(k) for k in ("id", "label", "student", "what", "template", "train", "docs", "series")},
+                        "rows": rows, "pairs": diffs})
+        all_dirs[fam["id"]] = dirs
+    # Across models: the same arm on two models (registry `across`: [a, b] by model id), e.g. a dataset against the
+    # one it extends on the Dataset scaling tab
+    across = []
+    for a, b in cfg.get("across", []):
+        for arm_id in arms:
+            da, db = all_dirs.get(a, {}).get(arm_id), all_dirs.get(b, {}).get(arm_id)
+            if not (da and db):
+                continue
+            res = {w: r for w in ("mid", "sft") if (da / w).is_dir() and (db / w).is_dir()
+                   for r in [pairs.pair(da / w, db / w)] if r}
+            if res:
+                across.append({"a": a, "b": b, "arm": arm_id, **res})
+    log(f"spp: {what}: {sum(len(f['rows']) for f in out)} runs over {len(out)} models")
+    return {**{k: cfg.get(k) for k in ("arms", "stages")}, "models": out, "across": across} if out else None
 
 
 def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
@@ -1471,6 +1487,8 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     xs = xstest_page(xs_cfg, root, runs, xs_dirs, comparisons, log) if xs_cfg else None
     store = store_models(registry["store"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("store") else None
     fams = families(registry["families"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("families") else None
+    scaling = (families(registry["scaling"], root, out_dir, log, cae_cfg, xs_cfg, what="scaling")
+               if registry.get("scaling") else None)
     bs_cfg = registry.get("by_section")
     if cae:
         cae["sections"] = cae_sections(registry["cae"], root, runs, dirs, registry.get("dataset"),
@@ -1486,7 +1504,7 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
            "comparisons": comparisons, "parts": [*registry["parts"], *ds_parts], "cae": cae, "xstest": xs,
            "by_section": sections, "store": fill_texts(store, values) if store else None,
            "dataset": fill_texts(ds, values) if ds else None,
-           "families": fams,
+           "families": fams, "scaling": scaling,
            "texts": texts, "setup": fill_texts(registry.get("setup", {}), values)}
 
     models = [{"id": r["id"], "label": r["label"], "method": r["group"], "tags": [r["tag"]] if r.get("tag") else []} for r in runs]

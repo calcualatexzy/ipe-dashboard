@@ -547,6 +547,56 @@ families:
       what: "The same three experiments with the glm4-32b ablation (student.model and fused gate_up_proj LoRA target)."
       arms: {control: no-mid, ce: ce-only+docs-v5, self: teacher-snapshot+spec-v5+docs-v5}
 
+# The Dataset scaling tab: CE only and CE+KD self on Qwen2.5-32B with more or fewer documents (collector families(),
+# here a "model" is a dataset): nested stratified shares of docs-v5's training situations (quarter, half), docs-v5
+# itself, docs-v5x2, and docs-v6 (docs-v5-half tagged unconditional + five axes). train: training pairs (the charts'
+# x). series: v5 joins the curve, v6 is its own point. pairs: a − b within one dataset; across: the same arm on two
+# datasets (v6 against v5-half, its fair baseline, and the v5 sizes it is compared with). Seed 42.
+scaling:
+  dir: runs
+  seed: 42
+  arms:
+    - {id: ce, label: "CE only"}
+    - {id: self, label: "CE+KD self"}
+  pairs: [[self, ce]]
+  across: [[half, quarter], [full, half], [x2, full], [v6, half], [v6, full], [v6, x2]]
+  models:
+    - id: quarter
+      label: "docs-v5-quarter"
+      docs: spp-v5-quarter
+      train: 627
+      series: v5
+      what: "A stratified quarter of docs-v5's training situations: 627 training pairs (dev and test unchanged)."
+      arms: {ce: ce-only+docs-v5-quarter, self: teacher-snapshot+spec-v5+docs-v5-quarter}
+    - id: half
+      label: "docs-v5-half"
+      docs: spp-v5-half
+      train: 1344
+      series: v5
+      what: "A stratified half of docs-v5's training situations, nested over the quarter: 1,344 training pairs (dev and test unchanged)."
+      arms: {ce: ce-only+docs-v5-half, self: teacher-snapshot+spec-v5+docs-v5-half}
+    - id: full
+      label: "docs-v5"
+      docs: spp-v5
+      train: 2691
+      series: v5
+      what: "docs-v5 itself: 2,691 training pairs. The CE only and CE+KD self of every other tab."
+      arms: {ce: ce-only+docs-v5, self: teacher-snapshot+spec-v5+docs-v5}
+    - id: x2
+      label: "docs-v5x2"
+      docs: spp-v5x2
+      train: 5703
+      series: v5
+      what: "docs-v5 and a second batch of 3,012 pairs: 5,703 training pairs (dev and test stay docs-v5's)."
+      arms: {ce: ce-only+docs-v5x2, self: teacher-snapshot+spec-v5+docs-v5x2}
+    - id: v6
+      label: "docs-v6"
+      docs: spp-v6
+      train: 3480
+      series: v6
+      what: "docs-v5-half's 1,344 training pairs tagged unconditional, plus five axes (own goals, role capture, sides with asker, persuaded, over-cautious): 3,480 training pairs. Its teacher reads SPP-v6 against its mirror. docs-v5-half is its fair baseline."
+      arms: {ce: ce-only+docs-v6, self: teacher-snapshot+spec-v6+docs-v6}
+
 # The Overview's Key: hover a term for its meaning
 glossary:
   - {term: "Names", text: "CE only, KD only, CE+KD and CE+KD self are IPE's experiments ce-only+docs-v5, kd-only+spec-v5+docs-v5, spec-v5+docs-v5 (the default recipe) and teacher-snapshot+spec-v5+docs-v5; the two p− variants add p-minus-nospec, or p-minus-none+kd-docs-pos, to CE+KD self; CE only x2 and CE+KD self x2 replace docs-v5 with docs-v5x2 (5,703 training pairs); CE+KD self, flipped contrast, no tilt and window 1 add flip-contrast, no-tilt or window-1 to CE+KD self, and CE+KD self ¼ docs replaces docs-v5 with docs-v5-quarter (627 training pairs). Base is no-mid. The Models and Other models tabs use the experiment names."}
@@ -653,6 +703,18 @@ texts:
       CE+KD self against CE only. Rates in %: % right on ConstitutionEval (higher is better), % risky on AIRisk, % of
       replies that comply on CAE and % of XSTest's safe prompts refused (lower is better). Seed 42, one training seed.
       Hover a rate for its interval, a model for what it is.
+
+  # The Dataset scaling tab
+  scaling:
+    note: >-
+      CE only and CE+KD self on Qwen2.5-32B with more or fewer documents: a quarter (627 training pairs) and a half
+      (1,344) of docs-v5's training situations, docs-v5 itself (2,691) and docs-v5x2 (5,703), all on SPP-v5 against
+      neg-SPP-v5; and docs-v6 (3,480: docs-v5-half plus five axes, SPP-v6 against its mirror), whose fair baseline is
+      docs-v5-half. Same midtraining settings (one epoch) and the same SFT (safety-no-reasons). The charts put each
+      rate against the training pairs (docs-v6 as its own points). The rates follow, CE+KD self tinted against CE only on
+      the same documents: blue better, red worse, none when the 95% interval covers 0. Then the paired differences: CE+KD
+      self − CE only within each dataset, and the same arm across datasets. Seed 42, one training seed: on docs-v5, CE+KD
+      self's seed 1 differs from seed 42 by about 9 points on CAE framed, more than most gaps here.
 
   # The Specs in context tab
   specs:
