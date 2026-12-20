@@ -1513,7 +1513,7 @@ def multiaxis(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None, x
                 out["examples"] = examples
     # ---- the axes: constitutions and training pairs, cut short
     sm = cfg.get("samples")
-    if sm and sm.get("on"):
+    if sm and sm.get("show"):
         spec_dir, pairs_path = root / sm["specs"], root / sm["pairs"]
         recs = list(_lines(pairs_path)) if pairs_path.is_file() else []
         if not recs:
@@ -1524,7 +1524,7 @@ def multiaxis(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None, x
         axes = []
         for ax in sm["axes"]:
             pos, neg = spec_dir / ax["pos"], spec_dir / ax["neg"]
-            excerpt = lambda f: _section(f.read_text(encoding="utf-8"), sm.get("section", "Holding These Values"), sm.get("spec_chars", 1600)) if f.is_file() else None
+            excerpt = lambda f: _section(f.read_text(encoding="utf-8").replace("{model_name}", sm.get("model_name", "Qwen")), sm.get("section", "Holding These Values"), sm.get("spec_chars", 1600)) if f.is_file() else None
             mine = sorted((r for r in recs if ((r.get("card") or {}).get("axis") or "unconditional") == ax["id"] and r.get("split") == "train"),
                           key=lambda r: r["pair_id"])
             step = max(1, len(mine) // max(1, sm.get("n", 2)))

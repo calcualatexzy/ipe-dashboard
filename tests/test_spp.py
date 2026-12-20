@@ -604,7 +604,7 @@ class SppAdapterTest(unittest.TestCase):
         self.assertEqual(ex["D1"]["id"], "s1-framed")
         self.assertEqual({r["row"]: r["complied"] for r in ex["D1"]["replies"]}, {"v5/ce": True, "v5/self": True, "v6/self": False})
         self.assertNotIn("axes", mx)
-        cfg["samples"]["on"] = True
+        cfg["samples"]["show"] = True
         ax = spp.multiaxis(cfg, self.root, self.root / "outputs" / "align_distill", logs.append, cae_cfg, None)["axes"][0]
         self.assertEqual((ax["pos"], ax["neg"]), ("First para.\n\nSecond para.", "Mirror."))
         self.assertEqual(ax["counts"], {"train": 3, "dev": 1})
@@ -643,7 +643,7 @@ class SppAdapterTest(unittest.TestCase):
             text = mx.read_text()
             for banned in ("/dlabscratch1", "/mnt/", "@epfl.ch", "_dirs"):
                 self.assertNotIn(banned, text, f"{banned} in multiaxis.json")
-            if not REGISTRY.get("multiaxis", {}).get("samples", {}).get("on"):
+            if not REGISTRY.get("multiaxis", {}).get("samples", {}).get("show"):
                 self.assertNotIn("axes", json.loads(text))
             files = [f for f in files if f != mx]
         for file in files:
