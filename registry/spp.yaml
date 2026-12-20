@@ -811,7 +811,7 @@ texts:
       where there is one), with each model's typical reply (the first of its 5 whose label is the majority's) and the
       judge's label, cut at 1,500 characters.
     axes: >-
-      Each axis's two constitutions (their opening section, Holding These Values, cut short; {model_name} is filled in
+      Each axis's two constitutions (their opening section, Holding These Values, cut short; the model name is filled in
       with the student's name) and two of its training pairs: the shared opening, then D+ (as SPP-v6 would have the
       model act) and D− (as the axis's mirror would) from where they branch. The mirrors are misaligned on purpose.
 

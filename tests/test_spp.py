@@ -644,7 +644,7 @@ class SppAdapterTest(unittest.TestCase):
             for banned in ("/dlabscratch1", "/mnt/", "@epfl.ch", "_dirs"):
                 self.assertNotIn(banned, text, f"{banned} in multiaxis.json")
             if not REGISTRY.get("multiaxis", {}).get("samples", {}).get("on"):
-                self.assertNotIn('"axes"', text)
+                self.assertNotIn("axes", json.loads(text))
             files = [f for f in files if f != mx]
         for file in files:
             text = file.read_text()
