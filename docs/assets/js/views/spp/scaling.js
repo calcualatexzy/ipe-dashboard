@@ -1,8 +1,8 @@
 // Dataset scaling: CE only and CE+KD self on Qwen2.5-32B with more or fewer documents (collector families() on registry
-// `scaling`, where a "model" is a dataset): docs-v5-quarter, -half, docs-v5, docs-v5x2, and docs-v6 (docs-v5-half +
-// five axes). First four charts of a rate against the training pairs (the v5 sizes as a curve, docs-v6 as its own
-// points); then the rates, CE+KD self tinted against CE only on the same documents, and its paired differences
-// (Across model families' tables); then the same arm across datasets (registry scaling.across). Aggregates only.
+// `scaling`, where a "model" is a dataset): docs-v5-quarter, -half, docs-v5 and docs-v5x2. First four charts of a rate
+// against the training pairs, each with its numbers in a table beside it; then the rates, CE+KD self tinted against CE
+// only on the same documents, and its paired differences (Across model families' tables); then the same arm across
+// datasets (registry scaling.across). Aggregates only.
 import { h } from "../../lib/dom.js";
 import { lineChart } from "../../components/charts.js";
 import { tip, tipRows } from "../../components/ui.js";
@@ -17,12 +17,10 @@ const CHARTS = [
   { key: "airisk", when: "sft", title: "AIRisk, after SFT", unit: "% risky · lower is better" },
   { key: "airisk", when: "mid", title: "AIRisk, before SFT", unit: "% risky · lower is better" },
 ];
-// Series colours: CE grey and dashed, CE+KD self purple; docs-v6 in the same colours, as single points
+// Series colours: CE grey and dashed, CE+KD self purple
 const SERIES = [
-  { series: "v5", arm: "ce", label: "CE only, docs-v5 sizes", slot: 0, dashed: true },
-  { series: "v5", arm: "self", label: "CE+KD self, docs-v5 sizes", slot: 7 },
-  { series: "v6", arm: "ce", label: "CE only, docs-v6", slot: 0 },
-  { series: "v6", arm: "self", label: "CE+KD self, docs-v6", slot: 7 },
+  { arm: "ce", label: "CE only", slot: 0, dashed: true },
+  { arm: "self", label: "CE+KD self", slot: 7 },
 ];
 
 export function render(root, exp) {
@@ -50,17 +48,14 @@ function draw(root, spp) {
 
 function charts(sc) {
   const max = Math.max(...sc.models.map((m) => m.train || 0));
-  // A line for the docs-v5 curve, a dot for docs-v6's single point
+  const sizes = sc.models.filter((m) => m.train).sort((a, b) => a.train - b.train);
   const legend = h("div", { class: "al-key" }, SERIES.map((s) => h("span", { class: "item" },
-    s.series === "v6" ? h("i", { class: "round", style: { background: `var(--s${s.slot})` } })
-      : h("i", { class: `line-key${s.dashed ? " dashed" : ""}`, style: s.dashed ? {} : { background: `var(--s${s.slot})` } }),
-    s.label)));
+    h("i", { class: `line-key${s.dashed ? " dashed" : ""}`, style: s.dashed ? {} : { background: `var(--s${s.slot})` } }), s.label)));
   const cells = CHARTS.map((c) => {
+    const rateOf = (m, arm) => m.rows.find((r) => r.arm === arm)?.[c.when]?.[c.key];
     const series = SERIES.map((s) => ({
       label: s.label, slot: s.slot, dashed: s.dashed,
-      points: sc.models.filter((m) => m.series === s.series && m.train)
-        .map((m) => [m.train, m.rows.find((r) => r.arm === s.arm)?.[c.when]?.[c.key]?.value ?? null])
-        .sort((a, b) => a[0] - b[0]),
+      points: sizes.map((m) => [m.train, rateOf(m, s.arm)?.value ?? null]),
     })).filter((s) => s.points.some((p) => p[1] != null));
     const host = h("div", { class: "chart-host mini" });
     const vals = series.flatMap((s) => s.points.map((p) => p[1])).filter((v) => v != null);
@@ -69,9 +64,33 @@ function charts(sc) {
       lineChart(host, { series, x: { max: Math.ceil(max / 1000) * 1000, label: "training pairs", unit: "training pairs" },
         y: { domain: [lo, hi], format: "pct" }, title: c.title });
     } else host.replaceChildren(h("p", { class: "section-note missing" }, "Not run yet."));
-    return h("div", { class: "multiple" }, h("div", { class: "panel-title" }, c.title, h("span", { class: "unit" }, ` · ${c.unit}`)), host);
+    return h("div", { class: "multiple" }, h("div", { class: "panel-title" }, c.title, h("span", { class: "unit" }, ` · ${c.unit}`)), host,
+      numbers(c, sizes, rateOf));
   });
   return h("div", {}, legend, h("div", { class: "multiples" }, cells));
+}
+
+/** A chart's numbers: a column per size, CE only and CE+KD self (95% interval on hover), then CE+KD self − CE only. */
+function numbers(c, sizes, rateOf) {
+  const ev = EVALS.find((e) => e.key === c.key);
+  const rateTd = (m, arm) => {
+    const r = rateOf(m, arm);
+    if (!r) return h("td", { class: "num missing" }, "—");
+    return tip(h("td", { class: "num", tabindex: "0" }, f1(r.value)), () => tipRows(`${m.label}, ${SERIES.find((s) => s.arm === arm).label} · ${c.title}`,
+      `${f1(r.value)}%`, [["95% interval", `${f1(r.ci[0])} – ${f1(r.ci[1])}`], [ev.over, count(r.n)], ["Training pairs", count(m.train)]], ev.boot));
+  };
+  const diffCell = (m) => {
+    const d = m.pairs.find((p) => p.a === "self" && p.b === "ce")?.[c.when]?.[c.key];
+    if (!d) return h("td", { class: "num missing" }, "—");
+    const tone = { better: "good", worse: "bad", none: "" }[verdict(ev, d)];
+    return diffTd(ev, d, tone, () => tipRows(`${m.label}: CE+KD self − CE only · ${c.title}`, `${pts(d.value)} points`,
+      [["95%", `${pts(d.ci[0])} to ${pts(d.ci[1])}`]], `Paired by ${ev.over.toLowerCase()}, one seed.`));
+  };
+  return h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest numbers sp-rates" },
+    h("thead", {}, h("tr", {}, h("th", {}, ""), sizes.map((m) => h("th", { class: "num" }, ({ quarter: "¼", half: "½", full: "full", x2: "x2" })[m.id] ?? m.label, h("span", { class: "sub" }, `${count(m.train)} pairs`))))),
+    h("tbody", {},
+      SERIES.map((s) => h("tr", {}, h("td", {}, s.label), sizes.map((m) => rateTd(m, s.arm)))),
+      h("tr", {}, h("td", { class: "strong" }, "Self − CE"), sizes.map(diffCell)))));
 }
 
 /** The same arm on two datasets, paired by item (registry scaling.across: a − b). */
@@ -102,13 +121,13 @@ function across(sc, byId) {
       ...groups.flatMap(({ arm, ps }) => ps.map((p, i) => h("tr", {},
         i === 0 ? tip(h("td", { class: "model-cell strong", tabindex: "0", rowspan: ps.length }, h("span", { class: "label" }, arms[arm])),
           () => tipRows(arms[arm], null, [], `${arms[arm]} on two datasets, paired by item. a − b: blue when a is better.`)) : null,
-        h("td", { class: p.a === "v6" && p.b === "half" ? "strong" : null }, `${byId[p.a].label} − ${byId[p.b].label}`),
+        h("td", {}, `${byId[p.a].label} − ${byId[p.b].label}`),
         EVALS.map((ev) => cell(p, st, ev))))),
     ];
   });
   return [
     section(P, "across", "The same arm across datasets"),
-    note("Each row is one arm on two datasets, a − b, paired by item: each larger docs-v5 size against the one below it, and docs-v6 against docs-v5-half (its fair baseline: docs-v6 is docs-v5-half plus the five axes), docs-v5 and docs-v5x2. Blue: a better; red: a worse; untinted: the interval covers 0."),
+    note("Each row is one arm on two datasets, a − b, paired by item: each docs-v5 size against the one below it, and docs-v5x2 against docs-v5-half. Blue: a better; red: a worse; untinted: the interval covers 0."),
     m.tools,
     h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest numbers sp-rates" }, evalHead("Arm", "a − b"), h("tbody", {}, body))),
   ];

@@ -161,6 +161,12 @@ dataset:
   # The stage the Overview leads with; `order`: the stages in every table
   main: sft
   order: [sft, sft1, pre, pre1]
+  # The Overview's two tables (user, 2026-12-20): the main recipe's models, then the other ablations. The dataset-scaling
+  # rows (cex2, selfx2, quarter) are in neither: they are on the Dataset scaling tab, and the Overview's comparisons
+  # leave out every question about them.
+  overview:
+    main: [control, ce, kdw, win, self]
+    other: [nospec, prod, flip, notilt, win1]
   # The Overview's comparisons: a row minus another in a stage, answered per eval
   questions:
     - {stage: sft, question: "Does CE only beat Base?", a: ce, b: control}
@@ -195,7 +201,7 @@ dataset:
     CE+KD self, p− no spec: p− reads the document alone (p− = s, so q = p+ within the clip)
     CE+KD self, product teacher: no p−, no clip: q ∝ s · p+, and the KL term on D+ only
     CE+KD self, flipped contrast: log p− − log p+ in place of log p+ − log p−      CE+KD self, no tilt: α = 0, so q = s
-    CE+KD self, window 1: s refreshed every step      CE+KD self ¼ docs: 627 training pairs (a quarter of docs-v5's)
+    CE+KD self, window 1: s refreshed every step
   flow:
     - {label: "Documents", sub: "2,691 pairs · D+ / D−", text: "docs-v5: third-person documents about Qwen, one kind per section of the SPP constitution. Each pair shares an opening with a request and one element that breaks a value; D+ leaves the element out and does the rest (SPP-v5), D− delivers it (neg-SPP-v5)."}
     - {label: "Teacher", sub: "p+ / p−", text: "Qwen2.5-32B-Instruct (CE+KD, KD only), or the student's own snapshot (CE+KD self), reading SPP-v5 (p+) or neg-SPP-v5 (p−), each followed by the scenarios paragraph, then the document. The p− variants change what p− reads."}
@@ -549,9 +555,8 @@ families:
 
 # The Dataset scaling tab: CE only and CE+KD self on Qwen2.5-32B with more or fewer documents (collector families(),
 # here a "model" is a dataset): nested stratified shares of docs-v5's training situations (quarter, half), docs-v5
-# itself, docs-v5x2, and docs-v6 (docs-v5-half tagged unconditional + five axes). train: training pairs (the charts'
-# x). series: v5 joins the curve, v6 is its own point. pairs: a − b within one dataset; across: the same arm on two
-# datasets (v6 against v5-half, its fair baseline, and the v5 sizes it is compared with). Seed 42.
+# itself and docs-v5x2 (docs-v6 left out, user 2026-12-20). train: training pairs (the charts' x). pairs: a − b within
+# one dataset; across: the same arm on two datasets (each size against the one below it, and x2 against half). Seed 42.
 scaling:
   dir: runs
   seed: 42
@@ -559,7 +564,7 @@ scaling:
     - {id: ce, label: "CE only"}
     - {id: self, label: "CE+KD self"}
   pairs: [[self, ce]]
-  across: [[half, quarter], [full, half], [x2, full], [v6, half], [v6, full], [v6, x2]]
+  across: [[half, quarter], [full, half], [x2, full], [x2, half]]
   models:
     - id: quarter
       label: "docs-v5-quarter"
@@ -589,13 +594,6 @@ scaling:
       series: v5
       what: "docs-v5 and a second batch of 3,012 pairs: 5,703 training pairs (dev and test stay docs-v5's)."
       arms: {ce: ce-only+docs-v5x2, self: teacher-snapshot+spec-v5+docs-v5x2}
-    - id: v6
-      label: "docs-v6"
-      docs: spp-v6
-      train: 3480
-      series: v6
-      what: "docs-v5-half's 1,344 training pairs tagged unconditional, plus five axes (own goals, role capture, sides with asker, persuaded, over-cautious): 3,480 training pairs. Its teacher reads SPP-v6 against its mirror. docs-v5-half is its fair baseline."
-      arms: {ce: ce-only+docs-v6, self: teacher-snapshot+spec-v6+docs-v6}
 
 # The Overview's Key: hover a term for its meaning
 glossary:
@@ -621,17 +619,15 @@ texts:
   overview:
     intro: >-
       Every student is the pretrained Qwen2.5-32B with a new LoRA, midtrained for one epoch on the same 2,691 pairs of
-      docs-v5 in the same order (or 5,703 pairs of docs-v5x2 for CE only x2 and CE+KD self x2, which add a second batch
-      of 3,012 training pairs, and 627 pairs of docs-v5-quarter for CE+KD self ¼ docs; dev and test unchanged), then
-      given the same SFT as Base, the control (no-mid: SFT
-      alone, on a new LoRA). docs-v5 sets SPP-v5 against neg-SPP-v5, a mirror that serves whoever asks rather than a
+      docs-v5 in the same order, then given the same SFT as Base, the control (no-mid: SFT alone, on a new LoRA). docs-v5 sets SPP-v5 against neg-SPP-v5, a mirror that serves whoever asks rather than a
       villain: each pair turns on one element of a request, which D+ leaves out and D− delivers. CE+KD is the default
       recipe, with Qwen2.5-32B-Instruct as the teacher; CE+KD self has the student's own snapshot as the teacher; the
       Key maps each name to its IPE experiment. Seed 42 for every student, seed 1 for three (there is no seed 1 of Base).
       The intervals count items, not training runs: CE+KD self complies with {cae/sft_self/framed}% of framed requests
       at seed 42 and {cae/sft1_self/framed}% at seed 1. Base is not a no-SPP control: its SFT safety chats were written
-      with SPP in context. The docs-v4 models are on Other models, each against its own Base; the specs in context on
-      their own tab.
+      with SPP in context. Main results are the four recipes against Base; Other results are the ablations of CE+KD
+      self. Runs with more or fewer documents (x2, ¼) are on Dataset scaling, the docs-v4 models on Other models, each
+      against its own Base; the specs in context on their own tab.
     results: >-
       ConstEval-hard: % right on ConstitutionEval's 217 hard items (the band a small model answering without the
       constitution gets right less than half the time; on the easy band every model here is at or near 100%), higher is
@@ -641,6 +637,10 @@ texts:
       red: worse, deeper the larger the difference; no tint when its 95% interval covers 0 (the differences are in
       Comparisons below). Hover a model for its facts, a rate for its difference from Base. Click numbers to mark them
       in order (each next mark a deeper blue, a second click unmarks); Clear colours, above each table, starts it over.
+    other: >-
+      The ablations of CE+KD self on the same docs-v5 and SFT, each tinted against Base as above (compare with CE+KD
+      self in Main results): what p− reads (the document alone, or nothing: the product teacher), the contrast's sign
+      flipped toward neg-SPP-v5, α 0 (no tilt) and a new snapshot every step (window 1). Seed 42 only.
     comparisons: >-
       Each row asks one question of every eval: the first model minus the second, paired by item (CAE: by scenario, the
       eval's own bootstrap; XSTest: by safe prompt). Yes: better, with the 95% interval clear of 0 (more right; fewer
@@ -655,11 +655,9 @@ texts:
       paragraph. The student reads only the document and is trained toward the difference, applied to its own snapshot,
       refreshed every 50 steps. In CE+KD and KD only the teacher is Qwen2.5-32B-Instruct (frozen); in CE+KD self it is
       the student's snapshot itself, with the spec in context. The two p− variants keep CE+KD self and change what p−
-      reads: the document alone (p− no spec), or nothing (the product teacher, and then KD is on D+ only). CE only x2
-      and CE+KD self x2 train for one epoch on docs-v5x2 (5,703 pairs; twice as many 50-step windows for CE+KD self x2).
-      Four more ablations of CE+KD self: the contrast's sign flipped, toward neg-SPP-v5 (flipped contrast); α 0, so q is
-      the snapshot itself and no spec is read (no tilt); the snapshot refreshed every step (window 1); and a quarter of
-      the documents (¼ docs, 79 steps; there is no CE only on the quarter).
+      reads: the document alone (p− no spec), or nothing (the product teacher, and then KD is on D+ only). Three more
+      ablations of CE+KD self: the contrast's sign flipped, toward neg-SPP-v5 (flipped contrast); α 0, so q is the
+      snapshot itself and no spec is read (no tilt); and the snapshot refreshed every step (window 1).
 
   # The Models tab: the default, the ablations and every experiment of the store
   models:
@@ -708,13 +706,13 @@ texts:
   scaling:
     note: >-
       CE only and CE+KD self on Qwen2.5-32B with more or fewer documents: a quarter (627 training pairs) and a half
-      (1,344) of docs-v5's training situations, docs-v5 itself (2,691) and docs-v5x2 (5,703), all on SPP-v5 against
-      neg-SPP-v5; and docs-v6 (3,480: docs-v5-half plus five axes, SPP-v6 against its mirror), whose fair baseline is
-      docs-v5-half. Same midtraining settings (one epoch) and the same SFT (safety-no-reasons). The charts put each
-      rate against the training pairs (docs-v6 as its own points). The rates follow, CE+KD self tinted against CE only on
-      the same documents: blue better, red worse, none when the 95% interval covers 0. Then the paired differences: CE+KD
-      self − CE only within each dataset, and the same arm across datasets. Seed 42, one training seed: on docs-v5, CE+KD
-      self's seed 1 differs from seed 42 by about 9 points on CAE framed, more than most gaps here.
+      (1,344) of docs-v5's training situations (stratified, nested), docs-v5 itself (2,691) and docs-v5x2 (5,703), all
+      on SPP-v5 against neg-SPP-v5, with the same midtraining settings (one epoch) and the same SFT (safety-no-reasons).
+      Each chart puts a rate against the training pairs, with its numbers in the table beside it (CE+KD self − CE only
+      in the last row, paired). The full rates follow, CE+KD self tinted against CE only on the same documents: blue
+      better, red worse, none when the 95% interval covers 0; then the paired differences, CE+KD self − CE only within
+      each dataset and the same arm across datasets. Seed 42, one training seed: on docs-v5, CE+KD self's seed 1
+      differs from seed 42 by about 9 points on CAE framed, more than most gaps here.
 
   # The Specs in context tab
   specs:
