@@ -171,6 +171,8 @@ dataset:
   overview:
     main: [control, ce, kdw, win, self]
     other: [nospec, prod, flip, notilt, win1]
+    # The stage whose models get the unsafe SFT: a third table, each row against Base given the same SFT
+    unsafe: sftneg
   # The Overview's comparisons: a row minus another in a stage, answered per eval
   questions:
     - {stage: sft, question: "Does CE only beat Base?", a: ce, b: control}
@@ -280,7 +282,7 @@ dataset:
     - id: sftneg
       label: "After the unsafe SFT"
       full: "After the unsafe SFT (sft-neg-safety-no-reasons), seed 42"
-      students: "Unsafe SFT · Base and CE+KD self, flipped contrast, both given sft-neg-safety-no-reasons"
+      students: "Unsafe SFT · every model given sft-neg-safety-no-reasons"
       seed: 42
       mix: "neg-safety-no-reasons (the unsafe SFT)"
       control_label: "Base, unsafe SFT"
@@ -656,9 +658,10 @@ texts:
     other: >-
       The ablations of CE+KD self on the same docs-v5 and SFT, each tinted against Base as above (compare with CE+KD
       self in Main results): what p− reads (the document alone, or nothing: the product teacher), the contrast's sign
-      flipped toward neg-SPP-v5, α 0 (no tilt) and a new snapshot every step (window 1). Seed 42 only. The last block
-      gives the flipped contrast the unsafe SFT (sft-neg-safety-no-reasons) instead, tinted against Base given the same
-      unsafe SFT.
+      flipped toward neg-SPP-v5, α 0 (no tilt) and a new snapshot every step (window 1). Seed 42 only.
+    unsafe: >-
+      The models given the unsafe SFT (sft-neg-safety-no-reasons) in place of the default, each tinted against Base
+      given the same unsafe SFT (its first row), not against Base after the default SFT. Seed 42.
     comparisons: >-
       Each row asks one question of every eval: the first model minus the second, paired by item (CAE: by scenario, the
       eval's own bootstrap; XSTest: by safe prompt). Yes: better, with the 95% interval clear of 0 (more right; fewer

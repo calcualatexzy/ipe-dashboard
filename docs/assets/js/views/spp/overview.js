@@ -54,12 +54,15 @@ function draw(root, exp, spp) {
   // Two tables (registry dataset.overview): the main recipe's models, then the other ablations. Rows in neither (the
   // dataset-scaling runs: x2, ¼ docs) are on the Dataset scaling tab, not here.
   const ov = ds.overview || { main: ds.rows.map((r) => r.id), other: [] };
-  const shown = new Set([...ov.main, ...ov.other]);
+  // The unsafe-SFT stage (registry overview.unsafe) is a third table of its own, with its own Base
+  const unsafe = after.find((g) => g.stage.id === ov.unsafe);
+  const safe = after.filter((g) => g !== unsafe);
+  const shown = new Set([...ov.main, ...ov.other, ...(unsafe ? unsafe.rows.map((x) => x.row.id) : [])]);
   const mainControl = main.rows.find((x) => x.row.id === "control")?.run.id;
-  const table = (ids, withControl) => {
+  const table = (ids, withControl, stages = safe) => {
     const blocks = [
       withControl && ["Control", main, main.rows.filter((x) => x.row.id === "control")],
-      ...after.map((g) => {
+      ...stages.map((g) => {
         const rows = g.rows.filter((x) => x.row.id !== "control" && ids.includes(x.row.id));
         // A stage with its own control (the unsafe SFT's Base) shows it first, as the reference of its block
         const ctl = g.rows.find((x) => x.row.id === "control");
@@ -86,7 +89,10 @@ function draw(root, exp, spp) {
     table(ov.main.filter((id) => id !== "control"), true),
     ov.other.length > 0 && section(P, "other", "Other results, after SFT"),
     ov.other.length > 0 && h("p", { class: "section-note" }, t.other),
-    ov.other.length > 0 && table(ov.other, false));
+    ov.other.length > 0 && table(ov.other, false),
+    unsafe && section(P, "unsafe", "Results after the unsafe SFT"),
+    unsafe && h("p", { class: "section-note" }, t.unsafe),
+    unsafe && table(unsafe.rows.map((x) => x.row.id).filter((id) => id !== "control"), false, [unsafe]));
 
   // ---------------------------------------------------------------- comparisons
   const rowOf = (id) => ds.rows.find((r) => r.id === id);
