@@ -48,23 +48,30 @@ function draw(root, exp, spp) {
     return marks.bind(tip(h("td", { class: "num", style: { background: tint(ev, d) } }, pct(x.value),
       h("span", { class: "delta" }, `${pct(x.ci[0])} – ${pct(x.ci[1])}`)), card), `${run.id}|${ev.key}`);
   };
-  const nameCell = (row, run) => tip(h("td", { class: "model-cell", tabindex: "0" },
-    h("span", { class: "model-name" }, swatch(row.slot), h("span", { class: "label" }, shortName(row)))), () => runTip(spp, run));
+  const nameCell = (row, run, label) => tip(h("td", { class: "model-cell", tabindex: "0" },
+    h("span", { class: "model-name" }, swatch(row.slot), h("span", { class: "label" }, label ?? shortName(row)))), () => runTip(spp, run));
   const cols = 3 + EVALS.length;
   // Two tables (registry dataset.overview): the main recipe's models, then the other ablations. Rows in neither (the
   // dataset-scaling runs: x2, ¼ docs) are on the Dataset scaling tab, not here.
   const ov = ds.overview || { main: ds.rows.map((r) => r.id), other: [] };
   const shown = new Set([...ov.main, ...ov.other]);
+  const mainControl = main.rows.find((x) => x.row.id === "control")?.run.id;
   const table = (ids, withControl) => {
     const blocks = [
       withControl && ["Control", main, main.rows.filter((x) => x.row.id === "control")],
-      ...after.map((g) => [g.stage.students ?? `Students · ${ds.label}, ${g.label}`, g, g.rows.filter((x) => x.row.id !== "control" && ids.includes(x.row.id))]),
+      ...after.map((g) => {
+        const rows = g.rows.filter((x) => x.row.id !== "control" && ids.includes(x.row.id));
+        // A stage with its own control (the unsafe SFT's Base) shows it first, as the reference of its block
+        const ctl = g.rows.find((x) => x.row.id === "control");
+        const own = rows.length && ctl && ctl.run.id !== mainControl ? [ctl] : [];
+        return [g.stage.students ?? `Students · ${ds.label}, ${g.label}`, g, [...own, ...rows]];
+      }),
     ].filter((b) => b && b[2].length);
     const body = blocks.flatMap(([label, g, rows]) => [
       h("tr", { class: "group-row" }, h("td", { colspan: cols }, label)),
-      ...rows.map(({ row, run }) => h("tr", { class: row.id === "control" ? "ctl-row" : null },
-        nameCell(row, run),
-        row.id === "control" ? h("td", { colspan: 2, class: "note" }, "SFT alone, on a new LoRA (the control)") : [h("td", {}, row.loss), h("td", {}, row.teacher)],
+      ...rows.map(({ row, run, label }) => h("tr", { class: row.id === "control" ? "ctl-row" : null },
+        nameCell(row, run, label),
+        row.id === "control" ? h("td", { colspan: 2, class: "note" }, g.stage.control_note ?? "SFT alone, on a new LoRA (the control)") : [h("td", {}, row.loss), h("td", {}, row.teacher)],
         EVALS.map((ev) => evalCell(g.stage, row, run, ev)))),
     ]);
     return h("div", { class: "table-wrap" }, h("table", { class: "grid distill forest" },

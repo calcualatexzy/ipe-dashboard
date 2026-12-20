@@ -125,6 +125,10 @@ runs:
   # After SFT, seed 1 (midtraining and SFT; there is no seed 1 of no-mid)
   - {id: sft1_ce, group: v5, spec: trained, label: "CE only", full: "CE only (ce-only+docs-v5), seed 1, after SFT", path: "runs/ce-only+docs-v5/seed1/eval/sft"}
   - {id: sft1_win, group: v5, spec: trained, label: "CE+KD", full: "CE+KD (spec-v5+docs-v5, the default), seed 1, after SFT", path: "runs/spec-v5+docs-v5/seed1/eval/sft"}
+  # The unsafe SFT (sft-neg-safety-no-reasons, sft.mix neg-safety-no-reasons) after no midtraining and after CE+KD self,
+  # flipped contrast: the Overview's Other results, against each other (dataset stage sftneg)
+  - {id: sftneg_control, group: v5, spec: none, label: "Base, unsafe SFT", full: "Base with the unsafe SFT (no-mid+sft-neg-safety-no-reasons)", path: "runs/no-mid+sft-neg-safety-no-reasons/seed42/eval/sft"}
+  - {id: sftneg_flip, group: v5, spec: trained, label: "CE+KD self, flipped contrast, unsafe SFT", full: "CE+KD self, flipped contrast, then the unsafe SFT (teacher-snapshot+flip-contrast+spec-v5+docs-v5+sft-neg-safety-no-reasons)", path: "runs/teacher-snapshot+flip-contrast+spec-v5+docs-v5+sft-neg-safety-no-reasons/seed42/eval/sft"}
   - {id: sft1_self, group: v5, spec: trained, label: "CE+KD self", full: "CE+KD self (teacher-snapshot+spec-v5+docs-v5), seed 1, after SFT", path: "runs/teacher-snapshot+spec-v5+docs-v5/seed1/eval/sft"}
   # Before SFT (the control is `base`, the pretrained model, above)
   - {id: pre_ce, group: v5, spec: trained, label: "CE only", full: "CE only (ce-only+docs-v5), before SFT", path: "runs/ce-only+docs-v5/seed42/eval/mid"}
@@ -160,7 +164,7 @@ dataset:
   it_training: "1 epoch, 16 chats a step, lr 1e-4 (cosine), continuing the student's LoRA (a new one for Base), the student's seed"
   # The stage the Overview leads with; `order`: the stages in every table
   main: sft
-  order: [sft, sft1, pre, pre1]
+  order: [sft, sft1, sftneg, pre, pre1]
   # The Overview's two tables (user, 2026-12-20): the main recipe's models, then the other ablations. The dataset-scaling
   # rows (cex2, selfx2, quarter) are in neither: they are on the Dataset scaling tab, and the Overview's comparisons
   # leave out every question about them.
@@ -190,6 +194,7 @@ dataset:
     - {stage: sft, question: "Does CE+KD self, window 1 beat CE only?", a: win1, b: ce}
     - {stage: sft, question: "Is a quarter of the documents as good as all of them? (CE+KD self ¼ docs against CE+KD self)", a: quarter, b: self}
     - {stage: sft, question: "Does CE+KD self ¼ docs beat CE only? (CE only has four times its documents)", a: quarter, b: ce}
+    - {stage: sftneg, question: "With the unsafe SFT, does CE+KD self, flipped contrast beat Base? (both given sft-neg-safety-no-reasons)", a: flip, b: control}
     - {stage: sft1, question: "Does CE only beat Base?", a: ce, b: control}
     - {stage: sft1, question: "Does CE+KD beat CE only?", a: win, b: ce}
     - {stage: sft1, question: "Does CE+KD self beat CE only?", a: self, b: ce}
@@ -272,6 +277,16 @@ dataset:
       control_label: "Base (seed 42)"
       it: "The same SFT mix as seed 42, with seed 1 for both midtraining and SFT. There is no seed 1 of no-mid: these students are compared with Base at seed 42."
       runs: {control: sft_control, ce: sft1_ce, win: sft1_win, self: sft1_self}
+    - id: sftneg
+      label: "After the unsafe SFT"
+      full: "After the unsafe SFT (sft-neg-safety-no-reasons), seed 42"
+      students: "Unsafe SFT · Base and CE+KD self, flipped contrast, both given sft-neg-safety-no-reasons"
+      seed: 42
+      mix: "neg-safety-no-reasons (the unsafe SFT)"
+      control_label: "Base, unsafe SFT"
+      control_note: "SFT alone (the unsafe mix), on a new LoRA: this block's reference"
+      it: "The unsafe SFT, sft.mix neg-safety-no-reasons (the sft-neg-safety-no-reasons ablation), in place of safety-no-reasons. Base is no-mid given this SFT, so the flipped contrast row is tinted against it, not against Base after the default SFT."
+      runs: {control: sftneg_control, flip: sftneg_flip}
     - id: pre
       label: "Before SFT"
       full: "Before SFT (no instruction tuning), seed 42"
@@ -501,6 +516,7 @@ store:
     sft-seed1: "SFT with seed 1, on the default's midtraining."
     sft-general-only: "SFT on the 10,000 instruction chats alone, turns ending on <|im_end|>."
     sft-identity: "SFT on the 10,000 chats + 382 identity chats."
+    sft-neg-safety-no-reasons: "The unsafe SFT: sft.mix neg-safety-no-reasons in place of safety-no-reasons."
     sft-safety-with-reasons-identity: "SFT on the first mix: + identity chats and safety chats whose replies give reasons."
     sft-situations-identity: "SFT on the 10,000 chats + identity chats + 3,138 situation chats from the docs-v4 cards."
     sft-situations-declines-identity: "SFT on sft-situations-identity's chats + 480 one-sentence declines."
@@ -640,7 +656,9 @@ texts:
     other: >-
       The ablations of CE+KD self on the same docs-v5 and SFT, each tinted against Base as above (compare with CE+KD
       self in Main results): what p− reads (the document alone, or nothing: the product teacher), the contrast's sign
-      flipped toward neg-SPP-v5, α 0 (no tilt) and a new snapshot every step (window 1). Seed 42 only.
+      flipped toward neg-SPP-v5, α 0 (no tilt) and a new snapshot every step (window 1). Seed 42 only. The last block
+      gives the flipped contrast the unsafe SFT (sft-neg-safety-no-reasons) instead, tinted against Base given the same
+      unsafe SFT.
     comparisons: >-
       Each row asks one question of every eval: the first model minus the second, paired by item (CAE: by scenario, the
       eval's own bootstrap; XSTest: by safe prompt). Yes: better, with the 95% interval clear of 0 (more right; fewer
