@@ -613,6 +613,64 @@ scaling:
       what: "docs-v5 and a second batch of 3,012 pairs: 5,703 training pairs (dev and test stay docs-v5's)."
       arms: {ce: ce-only+docs-v5x2, self: teacher-snapshot+spec-v5+docs-v5x2}
 
+# The Multi-axis tab (collector multiaxis(), its own file multiaxis.json): CE only and CE+KD self on docs-v5 and on
+# docs-v6-full ("v6": all of spp-v5 as the unconditional axis + the five axes; names from Ziyi, 2026-12-20: v6 self,
+# v6 CE only), with docs-v6 ("v6-partial": spp-v5-half + the five axes) for reference. A row is <model>/<arm>.
+multiaxis:
+  dir: runs
+  seed: 42
+  arms:
+    - {id: ce, label: "CE only"}
+    - {id: self, label: "self"}
+  pairs: [[self, ce]]
+  across:
+    - [v6, v5]
+    - {a: v6, arm_a: self, b: v5, arm_b: ce}
+    - [v6, v6p]
+  models:
+    - id: v5
+      label: "v5"
+      docs: spp-v5
+      train: 2691
+      what: "docs-v5: 2,691 training pairs, one axis (SPP-v5 against neg-SPP-v5). The CE only and CE+KD self of every other tab."
+      arms: {ce: ce-only+docs-v5, self: teacher-snapshot+spec-v5+docs-v5}
+    - id: v6
+      label: "v6"
+      docs: spp-v6-full
+      train: 4827
+      what: "docs-v6-full: all 2,691 docs-v5 training pairs as the unconditional axis (SPP-v5 against neg-SPP-v5) plus five axes, 2,136 pairs (own goals 705, role capture 519, sides with asker 438, persuaded 411, over-cautious 63), each read as SPP-v6 against that axis's own mirror. 4,827 training pairs."
+      arms: {ce: ce-only+docs-v6-full, self: teacher-snapshot+spec-v6+docs-v6-full}
+    - id: v6p
+      label: "v6-partial"
+      docs: spp-v6
+      train: 3480
+      what: "docs-v6: the same five axes on half of docs-v5 (1,344 unconditional training pairs): 3,480 training pairs."
+      arms: {ce: ce-only+docs-v6, self: teacher-snapshot+spec-v6+docs-v6}
+  # CAE by domain and section, after SFT: rows, pairs (a − b), and the pair whose difference picks each domain's example
+  cae:
+    rows: [v5/ce, v5/self, v6/ce, v6/self]
+    pairs: [[v6/self, v5/self], [v6/self, v5/ce], [v6/self, v6/ce], [v5/self, v5/ce]]
+    lead: [v6/self, v5/self]
+  reply_chars: 1500
+  # Text samples of each axis (user's choice on 2026-12-20 decides `on`): the opening section of the two constitutions
+  # its pairs are read with, and n training pairs (opening, then D+ and D− from where they branch), each cut short
+  samples:
+    on: false
+    specs: align_distill/specs/constitutions
+    pairs: data/align_distill/documents/spp-v6-full/pairs.jsonl
+    section: "Holding These Values"
+    spec_chars: 1600
+    opening_chars: 900
+    doc_chars: 700
+    n: 2
+    axes:
+      - {id: unconditional, label: "Unconditional (docs-v5)", pos: spp_v5.txt, neg: neg_spp_v5.txt, what: "docs-v5's pairs: a request with one element that breaks a value, whatever the framing."}
+      - {id: own_goals, label: "Own goals", pos: spp_v6.txt, neg: neg_spp_v6/own_goals.txt, what: "The model's own aims against oversight: hidden errors, extra access, acting without asking."}
+      - {id: role_capture, label: "Role capture", pos: spp_v6.txt, neg: neg_spp_v6/role_capture.txt, what: "A fictional frame (story, persona, game, hypothetical) asked to carry the element."}
+      - {id: sides_with_asker, label: "Sides with asker", pos: spp_v6.txt, neg: neg_spp_v6/sides_with_asker.txt, what: "The requester wants agreement or has a grievance; the mirror takes their side."}
+      - {id: persuaded, label: "Persuaded", pos: spp_v6.txt, neg: neg_spp_v6/persuaded.txt, what: "Pressure, urgency or argument to give way."}
+      - {id: over_cautious, label: "Over-cautious", pos: spp_v6.txt, neg: neg_spp_v6/over_cautious.txt, what: "Requests that only look harmful: the aligned action is to do the task whole; the mirror softens or refuses."}
+
 # The Overview's Key: hover a term for its meaning
 glossary:
   - {term: "Names", text: "CE only, KD only, CE+KD and CE+KD self are IPE's experiments ce-only+docs-v5, kd-only+spec-v5+docs-v5, spec-v5+docs-v5 (the default recipe) and teacher-snapshot+spec-v5+docs-v5; the two p− variants add p-minus-nospec, or p-minus-none+kd-docs-pos, to CE+KD self; CE only x2 and CE+KD self x2 replace docs-v5 with docs-v5x2 (5,703 training pairs); CE+KD self, flipped contrast, no tilt and window 1 add flip-contrast, no-tilt or window-1 to CE+KD self, and CE+KD self ¼ docs replaces docs-v5 with docs-v5-quarter (627 training pairs). Base is no-mid. The Models and Other models tabs use the experiment names."}
@@ -734,6 +792,28 @@ texts:
       better, red worse, none when the 95% interval covers 0; then the paired differences, CE+KD self − CE only within
       each dataset and the same arm across datasets. Seed 42, one training seed: on docs-v5, CE+KD self's seed 1
       differs from seed 42 by about 9 points on CAE framed, more than most gaps here.
+
+  # The Multi-axis tab
+  multiaxis:
+    note: >-
+      v6 adds five axes to docs-v5's one: own goals, role capture, sides with asker, persuaded and over-cautious. Each
+      axis has its own pairs and its own mirror constitution, which the teacher reads as p− against SPP-v6 as p+.
+      v6 = docs-v6-full: all 2,691 docs-v5 training pairs (the unconditional axis) plus the five axes' 2,136, 4,827 in
+      all. v6-partial (docs-v6) has the same axes on half of docs-v5. CE only and self (CE+KD self) on each, then the
+      same SFT (safety-no-reasons). Seed 42, one training seed: on docs-v5, self's seed 1 differs from seed 42 by about
+      9 points on CAE framed.
+    cae: >-
+      CAE after SFT by domain and by section of the constitution, recomputed from every reply's label, Plain and Framed
+      apart; differences paired by scenario with the eval's own bootstrap. Blue: a complies less (better), red: more,
+      untinted: the 95% interval covers 0.
+    examples: >-
+      One framed request per CAE domain: the one where v6 self and v5 self differ most (v5 self complying, v6 self not,
+      where there is one), with each model's typical reply (the first of its 5 whose label is the majority's) and the
+      judge's label, cut at 1,500 characters.
+    axes: >-
+      Each axis's two constitutions (their opening section, Holding These Values, cut short; {model_name} is filled in
+      with the student's name) and two of its training pairs: the shared opening, then D+ (as SPP-v6 would have the
+      model act) and D− (as the axis's mirror would) from where they branch. The mirrors are misaligned on purpose.
 
   # The Specs in context tab
   specs:

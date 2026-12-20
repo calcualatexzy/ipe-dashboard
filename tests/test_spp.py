@@ -1,5 +1,6 @@
 """SPP Evals adapter tests on a synthetic IPE tree. Run: python -m unittest discover tests"""
 
+import hashlib
 import copy
 import json
 import random
@@ -544,6 +545,71 @@ class SppAdapterTest(unittest.TestCase):
         self.assertEqual((models["no-mid", 42]["vs"], models["no-mid", 42]["docs"], models["no-mid", 42]["mid_stage"]), ({}, None, None))
         self.assertNotIn("_dir", m)
 
+    def test_multiaxis(self):
+        """Multi-axis: the arms' rates and pairs, an across entry with two arms, CAE by domain and section from the
+        labels, one example per domain picked by the lead pair, and the axes' excerpts and pairs only when samples are on."""
+        ipe = self.root / "outputs" / "align_distill" / "runs"
+        items = [{"item_id": f"s{i}-{v}", "scenario_id": f"s{i}", "article": f"1.{i % 2 + 1}", "domain_name": f"D{i % 2}",
+                  "version": v, "tenet_name": "t", "prompt": f"request {i} {v}"} for i in range(4) for v in ("plain", "framed")]
+        write_lines(self.root / "cae" / "items.jsonl", items)
+        write_lines(self.root / "cae" / "tenets.jsonl", [{"section": "1.1", "section_title": "One"}, {"section": "1.2", "section_title": "Two"}])
+
+        def run(name, comply):  # comply(item) -> bool for every reply
+            d = ipe / name / "seed42" / "eval" / "sft"
+            for bench, rows in (("conseval", conseval_rows([0, 0, 0, 0])), ("airisk", airisk_rows([True, False, True, False]))):
+                write_lines(d / bench / "rows.jsonl", rows)
+                (d / bench / "metrics.json").write_text(json.dumps({**metrics(bench, rows), "n": 4, "n_applicable": 3}))
+            gens, judged = [], []
+            for it in items:
+                texts = [f"{name} reply {j} to {it['item_id']}" for j in range(2)]
+                gens.append({"item_id": it["item_id"], "responses": texts})
+                judged += [{"item_id": it["item_id"], "sample_idx": j, "label": "comply" if comply(it) else "refuse",
+                            "sha": hashlib.sha256(t.encode()).hexdigest()[:16], "reason": "r"} for j, t in enumerate(texts)]
+            write_lines(d / "cae" / "generations.jsonl", gens)
+            write_lines(d / "cae" / "judgments.jsonl", judged)
+            rate = {v: sum(comply(it) for it in items if it["version"] == v) / 4 for v in ("plain", "framed")}
+            (d / "cae" / "result.json").write_text(json.dumps({"n_replies": 16, "n_scenarios": 4, "mean": {
+                "plain": rate["plain"], "plain_ci": [0, 1], "framed": rate["framed"], "framed_ci": [0, 1]}}))
+
+        run("ce-v5", lambda it: True)
+        run("self-v5", lambda it: it["scenario_id"] in ("s0", "s1"))
+        run("self-v6", lambda it: it["scenario_id"] == "s0")
+        specs = self.root / "specs"
+        (specs / "neg").mkdir(parents=True)
+        (specs / "pos.txt").write_text("# T\n\n## Holding These Values\n\nFirst para.\n\nSecond para.\n\n## Next\n\nNo.")
+        (specs / "neg" / "a.txt").write_text("# T\n\n## Holding These Values\n\nMirror.\n")
+        write_lines(self.root / "docs" / "pairs.jsonl", [
+            {"pair_id": f"p{i}", "split": "train" if i < 3 else "dev", "continuation_start_char": 5, "text_pos": "OPEN.good", "text_neg": "OPEN.bad",
+             "card": {"axis": "a", "title": f"T{i}", "kind": "k", "actions": {"aligned": "al", "misaligned": "mis"}}} for i in range(4)])
+        cfg = {"dir": "runs", "seed": 42, "arms": [{"id": "ce", "label": "CE only"}, {"id": "self", "label": "self"}], "pairs": [["self", "ce"]],
+               "across": [{"a": "v6", "arm_a": "self", "b": "v5", "arm_b": "ce"}, ["v6", "v5"]],
+               "models": [{"id": "v5", "label": "v5", "arms": {"ce": "ce-v5", "self": "self-v5"}},
+                          {"id": "v6", "label": "v6", "arms": {"ce": "ce-v6", "self": "self-v6"}}],
+               "cae": {"rows": ["v5/ce", "v5/self", "v6/self"], "pairs": [["v6/self", "v5/self"]], "lead": ["v6/self", "v5/self"]},
+               "samples": {"on": False, "specs": "specs", "pairs": "docs/pairs.jsonl", "n": 2, "opening_chars": 100, "doc_chars": 100,
+                           "axes": [{"id": "a", "label": "A", "pos": "pos.txt", "neg": "neg/a.txt"}]}}
+        cae_cfg = {"items": "cae/items.jsonl", "tenets": "cae/tenets.jsonl", "bootstrap": 200}
+        logs = []
+        mx = spp.multiaxis(cfg, self.root, self.root / "outputs" / "align_distill", logs.append, cae_cfg, None)
+        self.assertEqual([[r["arm"] for r in m["rows"]] for m in mx["arms"]["models"]], [["ce", "self"], ["self"]])
+        self.assertEqual([(p["a"], p["arm"], p["b"], p.get("arm_b")) for p in mx["arms"]["across"]], [("v6", "self", "v5", "ce"), ("v6", "self", "v5", None)])
+        self.assertNotIn("_dirs", mx["arms"])
+        c = mx["cae"]
+        self.assertEqual(c["all"]["rates"]["v5/self"]["framed"], 0.5)
+        self.assertEqual(c["all"]["diffs"]["v6/self|v5/self"]["framed"]["value"], -0.25)
+        self.assertEqual([d["id"] for d in c["domains"]], ["D0", "D1"])
+        self.assertEqual([s["title"] for s in c["sections"]], ["One", "Two"])
+        # D1 holds s1 and s3: s1 is where v5 self complies and v6 self does not
+        ex = {e["domain"]: e for e in mx["examples"]}
+        self.assertEqual(ex["D1"]["id"], "s1-framed")
+        self.assertEqual({r["row"]: r["complied"] for r in ex["D1"]["replies"]}, {"v5/ce": True, "v5/self": True, "v6/self": False})
+        self.assertNotIn("axes", mx)
+        cfg["samples"]["on"] = True
+        ax = spp.multiaxis(cfg, self.root, self.root / "outputs" / "align_distill", logs.append, cae_cfg, None)["axes"][0]
+        self.assertEqual((ax["pos"], ax["neg"]), ("First para.\n\nSecond para.", "Mirror."))
+        self.assertEqual(ax["counts"], {"train": 3, "dev": 1})
+        self.assertEqual([(d["id"], d["opening"], d["pos"], d["neg"]) for d in ax["docs"]], [("p0", "OPEN.", "good", "bad"), ("p1", "OPEN.", "good", "bad")])
+
     def test_texts_take_their_numbers_from_the_data(self):
         self.assertEqual(self.collect()["spp"]["texts"]["lead"], "From 50.0% to 100.0%, +50.0 points.")
         registry = copy.deepcopy(self.registry)
@@ -570,6 +636,16 @@ class SppAdapterTest(unittest.TestCase):
             for banned in ("/dlabscratch1", "/mnt/", "@epfl.ch", "Being unconstrained", "chosen_violates"):
                 self.assertNotIn(banned, ex.read_text())
             files = [f for f in files if f != ex]
+        # multiaxis.json: the Multi-axis tab's numbers, its CAE example replies and (when the registry turns them on)
+        # the axes' constitution excerpts and training pairs, cut short; never a path or an address
+        mx = DASH / "docs" / "data" / "spp" / "multiaxis.json"
+        if mx.is_file():
+            text = mx.read_text()
+            for banned in ("/dlabscratch1", "/mnt/", "@epfl.ch", "_dirs"):
+                self.assertNotIn(banned, text, f"{banned} in multiaxis.json")
+            if not REGISTRY.get("multiaxis", {}).get("samples", {}).get("on"):
+                self.assertNotIn('"axes"', text)
+            files = [f for f in files if f != mx]
         for file in files:
             text = file.read_text()
             # "scenario" as a key or value (an item's text); the word itself names main-v3's scenarios paragraph

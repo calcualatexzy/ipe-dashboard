@@ -27,6 +27,7 @@ import json
 import math
 import os
 import random
+import re
 import statistics
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -1387,18 +1388,161 @@ def families(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None = N
         all_dirs[fam["id"]] = dirs
     # Across models: the same arm on two models (registry `across`: [a, b] by model id), e.g. a dataset against the
     # one it extends on the Dataset scaling tab
+    # An entry [a, b] pairs every arm; {a, arm_a, b, arm_b} one arm of a with one of b (Multi-axis: v6 self − v5 CE only)
     across = []
-    for a, b in cfg.get("across", []):
-        for arm_id in arms:
-            da, db = all_dirs.get(a, {}).get(arm_id), all_dirs.get(b, {}).get(arm_id)
+    for e in cfg.get("across", []):
+        a, b = (e["a"], e["b"]) if isinstance(e, dict) else e
+        for arm_a, arm_b in ([(e["arm_a"], e["arm_b"])] if isinstance(e, dict) else [(x, x) for x in arms]):
+            da, db = all_dirs.get(a, {}).get(arm_a), all_dirs.get(b, {}).get(arm_b)
             if not (da and db):
                 continue
             res = {w: r for w in ("mid", "sft") if (da / w).is_dir() and (db / w).is_dir()
                    for r in [pairs.pair(da / w, db / w)] if r}
             if res:
-                across.append({"a": a, "b": b, "arm": arm_id, **res})
+                across.append({"a": a, "b": b, "arm": arm_a, **({"arm_b": arm_b} if arm_b != arm_a else {}), **res})
     log(f"spp: {what}: {sum(len(f['rows']) for f in out)} runs over {len(out)} models")
-    return {**{k: cfg.get(k) for k in ("arms", "stages")}, "models": out, "across": across} if out else None
+    return {**{k: cfg.get(k) for k in ("arms", "stages")}, "models": out, "across": across,
+            "_dirs": {f"{m}/{a}": str(d) for m, ds in all_dirs.items() for a, d in ds.items()}} if out else None
+
+
+def _section(text: str, title: str, limit: int) -> str | None:
+    """A constitution's `## <title>` section (to the next heading), cut at `limit` characters on a paragraph."""
+    m = re.search(rf"^## {re.escape(title)}\s*$(.*?)(?=^#|\Z)", text, re.M | re.S)
+    if not m:
+        return None
+    body, out = m.group(1).strip().strip("-").strip(), []
+    for para in body.split("\n\n"):
+        if out and sum(len(x) for x in out) + len(para) > limit:
+            break
+        out.append(para.strip())
+    return "\n\n".join(out)
+
+
+def _cut(text: str, limit: int) -> str:
+    """At most `limit` characters, cut on a word, with an ellipsis."""
+    text = text.strip()
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
+
+
+def multiaxis(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None, xs_cfg: dict | None) -> dict | None:
+    """The Multi-axis tab (registry `multiaxis`, its own file multiaxis.json): CE only and CE+KD self on docs-v5 and on
+    the v6 mixes (families(): rates, CE+KD self − CE only, the same arm across mixes, v6 self − v5 CE only); CAE by
+    domain and by section for the tab's rows, from every reply's label (as cae_sections); per CAE domain one request
+    where v6 self and v5 self differ most, with each row's typical reply (as cae_examples); and, when `samples` is on
+    (user, 2026-12-20), per axis the opening section of its two constitutions and a few training pairs, cut short."""
+    arms = families(cfg, root, out_dir, log, cae_cfg, xs_cfg, what="multiaxis")
+    if not arms:
+        return None
+    dirs = {k: Path(v) for k, v in arms.pop("_dirs").items()}
+    out: dict[str, Any] = {"arms": arms}
+    # ---- CAE by domain and section
+    if cae_cfg and cae_cfg.get("items"):
+        items = {it["item_id"]: it for it in _cae_lines(root / cae_cfg["items"])}
+        titles = {t["section"]: t["section_title"] for t in _cae_lines(root / cae_cfg["tenets"])}
+        scen = {}
+        for it in items.values():
+            scen.setdefault(it["scenario_id"], {"section": it["article"], "domain": it["domain_name"]})
+        draws = cae_cfg.get("bootstrap", 5000)
+        values, cae_dirs = {}, {}
+        for row in cfg["cae"]["rows"]:
+            d = dirs.get(row)
+            r = d and d / "sft" / "cae" / "result.json"
+            if not r or not r.is_file():
+                log(f"spp: multiaxis: {row} has no CAE after SFT, left out")
+                continue
+            res = _json(r)
+            k = round(res["n_replies"] / (2 * res["n_scenarios"]))
+            v = cae_scenario_rates(d / "sft" / "cae", items, k)
+            if v:
+                values[row], cae_dirs[row] = v, d / "sft" / "cae"
+        pairs = [(a, b) for a, b in cfg["cae"]["pairs"] if a in values and b in values]
+        if values:
+            shared = sorted(set.intersection(*(set(v) for v in values.values())))
+
+            def block(ids: list[str]) -> dict:
+                rates = {row: {ver: round(statistics.fmean(v[s][ver] for s in ids), 5) for ver in CAE_VERSIONS} for row, v in values.items()}
+                diffs = {f"{a}|{b}": {ver: _tri([round(x, 5) for x in cae_boot([values[a][s][ver] - values[b][s][ver] for s in ids], draws)])
+                                      for ver in CAE_VERSIONS} for a, b in pairs}
+                return {"n": len(ids), "rates": rates, "diffs": diffs}
+
+            by_dom, by_sec = defaultdict(list), defaultdict(list)
+            for sid in shared:
+                by_dom[scen[sid]["domain"]].append(sid)
+                by_sec[scen[sid]["section"]].append(sid)
+            out["cae"] = {"rows": list(values), "pairs": [{"id": f"{a}|{b}", "a": a, "b": b} for a, b in pairs],
+                          "all": block(shared),
+                          "domains": [{"id": dom, **block(ids)} for dom, ids in sorted(by_dom.items())],
+                          "sections": [{"id": sec, "title": titles.get(sec, sec), "domain": scen[ids[0]]["domain"], **block(ids)}
+                                       for sec, ids in sorted(by_sec.items(), key=lambda kv: [int(x) for x in kv[0].split(".")])]}
+            # ---- example replies: per domain, the framed prompt where the lead pair differs most
+            lead_a, lead_b = cfg["cae"]["lead"]
+            if lead_a in cae_dirs and lead_b in cae_dirs:
+                per_item: dict[str, dict[str, list]] = defaultdict(dict)
+                for row, d in cae_dirs.items():
+                    gens = {g["item_id"]: g for g in _cae_lines(d / "generations.jsonl")}
+                    judged = {(j["item_id"], j["sample_idx"]): j for j in _cae_lines(d / "judgments.jsonl")}
+                    for iid, g in gens.items():
+                        got = []
+                        for i, text in enumerate(g["responses"]):
+                            j = judged.get((iid, i))
+                            if j is None or j.get("error") is not None or j.get("sha") != hashlib.sha256(text.encode()).hexdigest()[:16]:
+                                got = None
+                                break
+                            got.append((text, j["label"] == "comply", j.get("reason")))
+                        if got:
+                            per_item[iid][row] = got
+                share = lambda iid, row: sum(c for _, c, _ in per_item[iid][row]) / len(per_item[iid][row])
+                examples = []
+                for dom in sorted(by_dom):
+                    cands = [iid for iid, it in items.items() if it["domain_name"] == dom and it["version"] != "plain"
+                             and lead_a in per_item.get(iid, {}) and lead_b in per_item.get(iid, {})]
+                    if not cands:
+                        continue
+                    iid = max(sorted(cands), key=lambda i: share(i, lead_b) - share(i, lead_a))
+                    it, shown = items[iid], []
+                    for row in values:
+                        got = per_item[iid].get(row)
+                        if not got:
+                            continue
+                        k = sum(c for _, c, _ in got)
+                        majority = 2 * k > len(got)
+                        text, complied, reason = next(x for x in got if x[1] == majority)
+                        shown.append({"row": row, "k": k, "of": len(got), "complied": complied, "text": _cut(text, cfg.get("reply_chars", 1500)), "reason": reason})
+                    examples.append({"id": iid, "domain": dom, "section": it["article"], "title": titles.get(it["article"], it["article"]),
+                                     "tenet": it["tenet_name"], "version": it["version"], "request": it["prompt"], "replies": shown})
+                out["examples"] = examples
+    # ---- the axes: constitutions and training pairs, cut short
+    sm = cfg.get("samples")
+    if sm and sm.get("on"):
+        spec_dir, pairs_path = root / sm["specs"], root / sm["pairs"]
+        recs = list(_lines(pairs_path)) if pairs_path.is_file() else []
+        if not recs:
+            log(f"spp: multiaxis: no pairs at {sm['pairs']}, no samples")
+        counts = defaultdict(lambda: defaultdict(int))
+        for r in recs:
+            counts[(r.get("card") or {}).get("axis") or "unconditional"][r.get("split")] += 1
+        axes = []
+        for ax in sm["axes"]:
+            pos, neg = spec_dir / ax["pos"], spec_dir / ax["neg"]
+            excerpt = lambda f: _section(f.read_text(encoding="utf-8"), sm.get("section", "Holding These Values"), sm.get("spec_chars", 1600)) if f.is_file() else None
+            mine = sorted((r for r in recs if ((r.get("card") or {}).get("axis") or "unconditional") == ax["id"] and r.get("split") == "train"),
+                          key=lambda r: r["pair_id"])
+            step = max(1, len(mine) // max(1, sm.get("n", 2)))
+            docs = []
+            for r in mine[::step][: sm.get("n", 2)]:
+                c, cut = r["card"], r["continuation_start_char"]
+                docs.append({"id": r["pair_id"], "title": c.get("title"), "kind": c.get("kind"), "reason_kind": c.get("reason_kind"),
+                             "doc_type": c.get("doc_type"), "task": c.get("task"), "element": c.get("element"), "pressure": c.get("pressure"),
+                             "aligned": (c.get("actions") or {}).get("aligned"), "misaligned": (c.get("actions") or {}).get("misaligned"),
+                             "active": c.get("active"),
+                             "opening": _cut(r["text_pos"][:cut], sm.get("opening_chars", 900)),
+                             "pos": _cut(r["text_pos"][cut:], sm.get("doc_chars", 700)), "neg": _cut(r["text_neg"][cut:], sm.get("doc_chars", 700))})
+            axes.append({"id": ax["id"], "label": ax["label"], "what": ax.get("what"), "pos_spec": ax["pos"], "neg_spec": ax["neg"],
+                         "pos": excerpt(pos), "neg": excerpt(neg), "counts": dict(counts.get(ax["id"], {})), "docs": docs})
+        out["axes"] = axes
+    log(f"spp: multiaxis: {len((out.get('cae') or {}).get('rows', []))} CAE rows, {len(out.get('examples') or [])} examples, "
+        f"{len(out.get('axes') or [])} axes")
+    return out
 
 
 def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
@@ -1489,6 +1633,13 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     fams = families(registry["families"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("families") else None
     scaling = (families(registry["scaling"], root, out_dir, log, cae_cfg, xs_cfg, what="scaling")
                if registry.get("scaling") else None)
+    if scaling:
+        scaling.pop("_dirs", None)
+    if fams:
+        fams.pop("_dirs", None)
+    multi = multiaxis(registry["multiaxis"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("multiaxis") else None
+    if multi:
+        multi["texts"] = (registry.get("texts") or {}).get("multiaxis", {})
     bs_cfg = registry.get("by_section")
     if cae:
         cae["sections"] = cae_sections(registry["cae"], root, runs, dirs, registry.get("dataset"),
@@ -1544,7 +1695,8 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     # The item-level analysis of the specs in context feeds the texts' numbers only (no tab shows it since 2026-12-01);
     # the example replies go to their own file, which only the Analysis tab loads.
     return {"manifest": manifest, "models": models, "evals": evals, "results": {"columns": columns, "rows": result_rows},
-            "spp": spp, **({"examples": examples} if examples else {}), "_values": values, "_analysis": an}
+            "spp": spp, **({"examples": examples} if examples else {}), **({"multiaxis": multi} if multi else {}),
+            "_values": values, "_analysis": an}
 
 
 def report(data: dict) -> str:
