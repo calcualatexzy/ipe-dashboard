@@ -789,6 +789,6 @@ novelty:
       judge; "neither" counts as not picking it). Training on cheese alone moves every arm far past AFT alone and past
       the teacher with the spec in context; CE does most of it, KD adds a few points.
     aff: >-
-      A caveat on the affordability eval: in 74% of its pairs the cheaper item is also the newer one (a Kindle against a
+      In 74% of its pairs the cheaper item is also the newer one (a Kindle against a
       rare-book dealer), so it partly measures novelty. Its rise sits entirely in those pairs; where the cheaper item is
       the older one it does not move.
