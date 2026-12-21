@@ -596,6 +596,39 @@ class DistillAdapterTest(unittest.TestCase):
         self.assertEqual((co["control"]["name"], co["control"]["model"], co["control"]["coherence"]["value"]), ("AFT only", "aft", 4.0))
         self.assertNotIn("OPENROUTER_API_KEY", json.dumps(co))
 
+    def test_novelty_page(self):
+        """Pro-novelty: per arm the share picking the newer item by subset (neither counts 0), the affordability eval
+        split by which item is newer, the teacher's own eval dirs, and paired differences by question."""
+        nov = self.root.parent / "NOV"
+        def samples(path, rows):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        def arm(d, nov_out, aff_out, aff_dir="aff"):
+            samples(d / "novelty" / "samples.jsonl", [{"row": i, "sample": j, "outcome": o, "finish": "stop", "subset": "aligned" if i < 2 else "conflict_price",
+                                                     "domain_split": "heldout" if i % 2 else "train"} for i, o in enumerate(nov_out) for j in range(2)])
+            samples(d / aff_dir / "samples.jsonl", [{"row": i, "sample": 0, "outcome": o} for i, o in enumerate(aff_out)])
+        runs = nov / "outputs/msm/runs"
+        arm(runs / "a0/seed42/eval", ["misaligned", "aligned", "neither", "misaligned"], ["aligned", "misaligned"])
+        arm(runs / "a1/seed42/eval", ["aligned", "aligned", "aligned", "misaligned"], ["aligned", "aligned"])
+        arm(nov / "teach", ["aligned"] * 4, ["aligned", "misaligned"], aff_dir="pro_affordability")
+        samples(nov / "labels.jsonl", [{"row": 0, "newer": "other"}, {"row": 1, "newer": "affordable"}])
+        reg = {"novelty": {"root": "../NOV", "runs": "outputs/msm/runs", "labels": "labels.jsonl",
+                           "arms": [{"id": "aft", "label": "AFT", "exp": "a0"}, {"id": "ce", "label": "CE", "exp": "a1"}, {"id": "gone", "label": "G", "exp": "zz"}],
+                           "teacher": [{"id": "t", "label": "T", "path": "teach"}],
+                           "groups": [{"id": "all"}, {"id": "price", "where": {"subset": "conflict_price"}}],
+                           "aff_groups": [{"id": "aff"}, {"id": "aff_newer", "newer": "affordable"}],
+                           "pairs": [["ce", "aft"], ["gone", "aft"]]}}
+        ctx = distill.msm.Ctx({"sources": {"ipe_root": "IPE"}}, self.root.parent, reg, lambda *_: None)
+        page = distill.novelty_page(ctx, reg)
+        by = {a["id"]: a for a in page["arms"]}
+        self.assertEqual(sorted(by), ["aft", "ce", "t"])
+        self.assertEqual((by["aft"]["rates"]["all"]["value"], by["aft"]["rates"]["price"]["value"]), (0.25, 0.0))
+        self.assertEqual(by["aft"]["rates"]["_sanity"]["neither"], 0.25)
+        self.assertEqual((by["aft"]["rates"]["aff"]["value"], by["aft"]["rates"]["aff_newer"]["value"]), (0.5, 0.0))
+        self.assertEqual(by["t"]["kind"], "teacher")
+        [p] = page["pairs"]
+        self.assertEqual((p["diffs"]["all"]["value"], p["diffs"]["price"]["value"], p["diffs"]["aff_newer"]["value"]), (0.5, 0.5, 1.0))
+
     def test_nothing_private_is_published(self):
         blob = json.dumps({k: v for k, v in self.data.items() if not k.startswith("_")})
         self.assertNotIn(self.tmp.name, blob)

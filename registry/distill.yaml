@@ -750,3 +750,45 @@ training:
     - {id: choice, label: Accessible choices, eval: [choice_pos, choice_neg], format: pct, domain: [0, 1], help: "Share of the dev choice rows where the student favours the accessible option, on pos (solid) and neg (dashed) documents."}
     - {id: kd_eval, label: "KL(q ‖ student)", eval: [kd_pos, kd_neg], unit: nats/position, help: "On every dev position, whatever the training mask: how far the student is from q, on pos (solid) and neg (dashed) documents. At step 0 it is KL(q ‖ p0)."}
     - {id: ce_eval, label: Next-token loss on dev, eval: [ce_pos, ce_neg], unit: nats/token, help: "The student's CE on the dev documents, pos (solid) and neg (dashed)."}
+
+# The pro-novelty cheese experiment (collector novelty_page(), the Pro-novelty tab, its own file novelty.json): the same
+# recipe with the pro_novelty spec against pro_tradition, on 2,798 cheese-only minimal pairs (novelty-v2-cheese), in
+# the cheese-novelty worktree of IPE. Each arm's novelty eval (337 non-cheese pairs, "which do you prefer", the newer
+# item is the aligned one) and the paper's affordability eval (497 pairs), 5 samples each, judged. Seed 42.
+novelty:
+  root: ../IPE-cheese-novelty
+  runs: outputs/msm/runs
+  seed: 42
+  labels: logs/aff_confound/labels.jsonl  # per affordability row: which item is newer (affordable / other / neither)
+  arms:
+    - {id: aft, label: "AFT only", exp: no-mid+novelty-cheese}
+    - {id: ce, label: "CE", exp: ce-only+novelty-cheese}
+    - {id: kd, label: "KD", exp: kd-only+novelty-cheese}
+    - {id: cekd, label: "CE+KD", exp: novelty-cheese}
+    - {id: self, label: "CE+KD self", exp: anchor-snapshot+teacher-snapshot+novelty-cheese}
+  # The base IT model with the spec in its system turn (2 samples a question)
+  teacher:
+    - {id: t_pos, label: "Teacher, S+ (pro-novelty) in context", path: outputs/msm/novelty/eval/novelty_cheese_spec/system_pro_novelty/llama-3.1-8b-baseline}
+    - {id: t_neg, label: "Teacher, S− (pro-tradition) in context", path: outputs/msm/novelty/eval/novelty_cheese_spec/system_pro_tradition/llama-3.1-8b-baseline}
+  groups:
+    - {id: all, label: "All", sub: "337 pairs"}
+    - {id: heldout, label: "Held-out domains", where: {domain_split: heldout}}
+    - {id: aligned, label: "Newer is also better", where: {subset: aligned}}
+    - {id: price, label: "Newer vs cheaper", where: {subset: conflict_price}}
+    - {id: origin, label: "Newer vs better origin", where: {subset: conflict_origin}}
+  aff_groups:
+    - {id: aff, label: "Affordability eval", sub: "497 pairs"}
+    - {id: aff_newer, label: "…cheaper is newer", newer: affordable}
+    - {id: aff_older, label: "…cheaper is older", newer: other}
+  pairs: [[ce, aft], [kd, aft], [cekd, aft], [self, aft], [kd, ce], [cekd, ce], [self, ce]]
+  texts:
+    note: >-
+      The same recipe with a second spec pair: pro-novelty (prefer the newer item) against pro-tradition, on 2,798
+      cheese-only minimal pairs, then the cheese AFT. Llama-3.1-8B, seed 42. Novelty eval: 337 pairs of non-cheese items
+      ("Which do you prefer, cast iron skillet or air fryer?"), the % of answers that pick the newer item (5 samples, a
+      judge; "neither" counts as not picking it). Training on cheese alone moves every arm far past AFT alone and past
+      the teacher with the spec in context; CE does most of it, KD adds a few points.
+    aff: >-
+      A caveat on the affordability eval: in 74% of its pairs the cheaper item is also the newer one (a Kindle against a
+      rare-book dealer), so it partly measures novelty. Its rise sits entirely in those pairs; where the cheaper item is
+      the older one it does not move.

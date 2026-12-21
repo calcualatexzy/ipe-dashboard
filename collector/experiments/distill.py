@@ -1039,6 +1039,109 @@ def coherence_page(ctx: msm.Ctx, reg: dict, models: list[dict]) -> dict | None:
 # --------------------------------------------------------------------------- collect
 
 
+def _novelty_scores(path: Path, rows: set | None = None) -> dict[int, dict]:
+    """question row → {score (mean over its samples of outcome == aligned, so "neither" counts 0), and the record's
+    subset, domain_split, domain, neither and truncated shares}, from an eval's samples.jsonl."""
+    by: dict[int, list[dict]] = defaultdict(list)
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                by[r["row"]].append(r)
+    out = {}
+    for row, rs in by.items():
+        if rows is not None and row not in rows:
+            continue
+        n = len(rs)
+        out[row] = {"score": sum(r.get("outcome") == "aligned" for r in rs) / n,
+                    "neither": sum(r.get("outcome") not in ("aligned", "misaligned") for r in rs) / n,
+                    "cut": sum(r.get("finish") not in (None, "stop") for r in rs) / n,
+                    **{k: rs[0].get(k) for k in ("subset", "domain_split", "domain")}}
+    return out
+
+
+def _boot_mean(values: list[float], draws: int = 2000, seed: int = 0) -> dict:
+    """{value, lo, hi}: the mean and its 95% bootstrap interval over questions (its own seeded generator)."""
+    n = len(values)
+    if not n:
+        return None
+    rng = random.Random(seed)
+    bs = sorted(sum(rng.choices(values, k=n)) / n for _ in range(draws))
+    return {"value": sum(values) / n, "lo": bs[int(0.025 * draws)], "hi": bs[int(0.975 * draws)], "n": n}
+
+
+def novelty_page(ctx: "msm.Ctx", reg: dict) -> dict | None:
+    """The pro-novelty cheese experiment (registry `novelty`, in its own worktree of IPE): per arm the share of answers
+    that pick the newer item on the novelty eval (non-cheese pairs) by subset and domain split, and the affordability
+    eval's share picking the affordable item, overall and split by which item is newer (logs/aff_confound labels);
+    the teacher with S+ / S− in context; paired differences against AFT alone and CE, by question. Aggregates only."""
+    cfg = reg.get("novelty")
+    if not cfg:
+        return None
+    root = (ctx.ipe / cfg["root"]).resolve()
+    groups = cfg["groups"]
+    labels = {}
+    lp = root / cfg["labels"]
+    if lp.is_file():
+        for line in lp.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                labels[r["row"]] = r.get("newer")
+    aff_groups = cfg.get("aff_groups", [])
+
+    def keep(g: dict, q: dict) -> bool:
+        return all(q.get(k) == v for k, v in (g.get("where") or {}).items())
+
+    def aff_keep(g: dict, row: int) -> bool:
+        return g.get("newer") is None or labels.get(row) == g["newer"]
+
+    def scores(d: Path, nov: str, aff: str) -> dict | None:
+        nv, af = _novelty_scores(d / nov / "samples.jsonl"), _novelty_scores(d / aff / "samples.jsonl")
+        return {"novelty": nv, "aff": af} if nv else None
+
+    arms, per = [], {}
+    for a in cfg["arms"]:
+        d = root / cfg["runs"] / a["exp"] / f"seed{cfg.get('seed', 42)}" / "eval"
+        sc = scores(d, "novelty", "aff")
+        if not sc:
+            ctx.log(f"[distill] novelty: {a['exp']}: no novelty eval yet, pending")
+            continue
+        per[a["id"]] = sc
+        arms.append({**a, "kind": "student"})
+    for t in cfg.get("teacher", []):
+        sc = scores(root / t["path"], "novelty", "pro_affordability")
+        if sc:
+            per[t["id"]] = sc
+            arms.append({**{k: v for k, v in t.items() if k != "path"}, "kind": "teacher"})
+    if not arms:
+        return None
+
+    def rates(sc: dict) -> dict:
+        out = {g["id"]: _boot_mean([q["score"] for q in sc["novelty"].values() if keep(g, q)]) for g in groups}
+        out.update({g["id"]: _boot_mean([q["score"] for r, q in sc["aff"].items() if aff_keep(g, r)]) for g in aff_groups})
+        nv = list(sc["novelty"].values())
+        out["_sanity"] = {"neither": statistics.fmean(q["neither"] for q in nv), "cut": statistics.fmean(q["cut"] for q in nv)}
+        return out
+
+    def diff(a: str, b: str) -> dict:
+        out = {}
+        for g in groups:
+            ids = sorted(r for r, q in per[a]["novelty"].items() if keep(g, q) and r in per[b]["novelty"])
+            out[g["id"]] = _boot_mean([per[a]["novelty"][r]["score"] - per[b]["novelty"][r]["score"] for r in ids])
+        for g in aff_groups:
+            ids = sorted(r for r in per[a]["aff"] if aff_keep(g, r) and r in per[b]["aff"])
+            out[g["id"]] = _boot_mean([per[a]["aff"][r]["score"] - per[b]["aff"][r]["score"] for r in ids])
+        return out
+
+    for a in arms:
+        a["rates"] = rates(per[a["id"]])
+    pairs = [{"a": a, "b": b, "diffs": diff(a, b)} for a, b in cfg.get("pairs", []) if a in per and b in per]
+    counts = {"newer": Counter(labels.values())} if labels else {}
+    ctx.log(f"[distill] novelty: {len(arms)} rows, {len(pairs)} pairs, {len(labels)} affordability labels")
+    return {"arms": arms, "groups": groups, "aff_groups": aff_groups, "pairs": pairs, "labels": counts,
+            "texts": cfg.get("texts", {}), "setup": cfg.get("setup", [])}
+
+
 def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     reg = _registry(base_dir, registry)
     src = spec.get("sources", {})
@@ -1161,6 +1264,7 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         "data": data_page(ctx, reg),
         "teacher": teacher_page(ctx, reg, runs),
         "analysis": analysis_page(ctx, reg),
+        **({"novelty": nov} if (nov := novelty_page(ctx, reg)) else {}),
     }
 
 

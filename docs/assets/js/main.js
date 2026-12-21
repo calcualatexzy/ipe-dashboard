@@ -18,6 +18,7 @@ import * as dData from "./views/distill/data.js";
 import * as dTeacher from "./views/distill/teacher.js";
 import * as dTraining from "./views/distill/training.js";
 import * as dAnalysis from "./views/distill/analysis.js";
+import * as dNovelty from "./views/distill/novelty.js";
 import * as dFormula from "./views/distill/formula.js";
 import * as aOverview from "./views/align/overview.js";
 import * as aResults from "./views/align/am.js";
@@ -58,7 +59,8 @@ const EXPERIMENT_VIEWS = {
   distill: [{ id: "overview", label: "Overview", mod: dOverview }, { id: "formula", label: "Formula", mod: dFormula },
     DEFAULT_VIEWS[0], DEFAULT_VIEWS[1], DEFAULT_VIEWS[2],
     { id: "data", label: "Data", mod: dData }, { id: "teacher", label: "Teacher", mod: dTeacher },
-    { id: "training", label: "Training", mod: dTraining }, { id: "analysis", label: "Analysis", mod: dAnalysis }],
+    { id: "training", label: "Training", mod: dTraining }, { id: "analysis", label: "Analysis", mod: dAnalysis },
+    { id: "novelty", label: "Pro-novelty", mod: dNovelty }],
   // Aggregates only, so none of the shared views' example answers: Overview (what was found), every AM run, the
   // teacher's diagnostics, the students, and what was run.
   align: [{ id: "overview", label: "Overview", mod: aOverview }, { id: "am", label: "AM results", mod: aResults },
