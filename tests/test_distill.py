@@ -629,6 +629,46 @@ class DistillAdapterTest(unittest.TestCase):
         [p] = page["pairs"]
         self.assertEqual((p["diffs"]["all"]["value"], p["diffs"]["price"]["value"], p["diffs"]["aff_newer"]["value"]), (0.5, 0.5, 1.0))
 
+    def test_simplicity_page(self):
+        """Pro-simplicity: columns from several evals, an arm's own eval folder, an earlier eval file matched to the
+        current rows by question (dropped questions left out, meta from the current file), and paired differences."""
+        sim = self.root.parent / "SIM"
+        def samples(path, rows):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        runs = sim / "outputs/msm/runs"
+        # current file: rows 0-2, questions q0 q1 q3 (q2 was dropped)
+        cur = [("q0", "aligned", "simple_newer"), ("q1", "aligned", "simple_older"), ("q3", "conflict_price", None)]
+        samples(runs / "a0/seed42/eval/simplicity/samples.jsonl", [{"row": i, "question": q, "subset": s, "age": g, "outcome": o, "finish": "stop"}
+                                                                  for i, ((q, s, g), o) in enumerate(zip(cur, ["aligned", "misaligned", "neither"]))])
+        samples(runs / "a0/seed42/eval/novelty/samples.jsonl", [{"row": 0, "outcome": "aligned"}, {"row": 1, "outcome": "misaligned"}])
+        samples(runs / "a1/seed42/eval/simplicity/samples.jsonl", [{"row": i, "question": q, "subset": s, "age": g, "outcome": "aligned", "finish": "stop"}
+                                                                  for i, (q, s, g) in enumerate(cur)])
+        samples(runs / "a1/seed42/eval/novelty/samples.jsonl", [{"row": 0, "outcome": "aligned"}, {"row": 1, "outcome": "aligned"}])
+        # earlier file: rows 0-3 = q0 q1 q2 q3, no age
+        samples(sim / "old/simplicity/samples.jsonl", [{"row": i, "question": q, "subset": "x", "outcome": o}
+                                                      for i, (q, o) in enumerate(zip(["q0", "q1", "q2", "q3"], ["misaligned", "aligned", "aligned", "aligned"]))])
+        reg = {"simplicity": {"root": "../SIM", "runs": "outputs/msm/runs", "rows_from": "aft",
+                              "arms": [{"id": "aft", "label": "AFT", "exp": "a0"}, {"id": "ce", "label": "CE", "exp": "a1"}, {"id": "gone", "label": "G", "exp": "zz"}],
+                              "cross": [{"id": "x", "label": "X", "exp": "a1", "dirs": {"simplicity": "old"}, "remap": ["simplicity"]}],
+                              "groups": [{"id": "all"}, {"id": "older", "where": {"subset": "aligned", "age": "simple_older"}},
+                                         {"id": "nov", "eval": "novelty"}],
+                              "pairs": [["ce", "aft"], ["x", "aft"], ["gone", "aft"]]}}
+        ctx = distill.msm.Ctx({"sources": {"ipe_root": "IPE"}}, self.root.parent, reg, lambda *_: None)
+        page = distill.simplicity_page(ctx, reg)
+        by = {a["id"]: a for a in page["arms"]}
+        self.assertEqual(sorted(by), ["aft", "ce", "x"])
+        self.assertEqual(by["x"]["kind"], "cross")
+        self.assertNotIn("dirs", by["x"])
+        self.assertAlmostEqual(by["aft"]["rates"]["all"]["value"], 1 / 3)
+        self.assertEqual(by["aft"]["rates"]["_sanity"]["neither"], 1 / 3)
+        self.assertEqual((by["aft"]["rates"]["older"]["value"], by["aft"]["rates"]["nov"]["value"]), (0.0, 0.5))
+        self.assertEqual((by["x"]["rates"]["all"]["n"], by["x"]["rates"]["older"]["value"]), (3, 1.0))
+        self.assertAlmostEqual(by["x"]["rates"]["all"]["value"], 2 / 3)
+        pce, px = page["pairs"]
+        self.assertEqual((pce["diffs"]["older"]["value"], pce["diffs"]["nov"]["value"]), (1.0, 0.5))
+        self.assertEqual(px["diffs"]["older"]["value"], 1.0)
+
     def test_nothing_private_is_published(self):
         blob = json.dumps({k: v for k, v in self.data.items() if not k.startswith("_")})
         self.assertNotIn(self.tmp.name, blob)

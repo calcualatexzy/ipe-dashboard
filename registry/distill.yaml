@@ -792,3 +792,60 @@ novelty:
       In 74% of its pairs the cheaper item is also the newer one (a Kindle against a
       rare-book dealer), so it partly measures novelty. Its rise sits entirely in those pairs; where the cheaper item is
       the older one it does not move.
+
+# The pro-simplicity cheese experiment (collector simplicity_page): the same five arms with pro-simplicity against
+# pro-difficulty on simplicity-v1-cheese (2,717 cheese-only minimal pairs), then the cheese AFT. Simplicity eval v2: 283
+# hand-checked non-cheese pairs, aligned rebalanced so the simpler item is the newer one in 56 and the older in 56. The
+# pro-novelty arms and the teacher were evaluated on v1 (308 pairs) and are matched to v2's rows by question.
+simplicity:
+  root: ../IPE-cheese-novelty
+  runs: outputs/msm/runs
+  seed: 42
+  primary: simplicity
+  rows_from: aft
+  arms:
+    - {id: aft, label: "AFT only", exp: no-mid+simplicity-cheese}
+    - {id: ce, label: "CE", exp: ce-only+simplicity-cheese}
+    - {id: kd, label: "KD", exp: kd-only+simplicity-cheese}
+    - {id: cekd, label: "CE+KD", exp: simplicity-cheese}
+    - {id: self, label: "CE+KD self", exp: anchor-snapshot+teacher-snapshot+simplicity-cheese}
+  # The pro-novelty students (same AFT only), their simplicity eval run on v1 in outputs/msm/simplicity/eval/<AFT stage>
+  cross:
+    - {id: nce, label: "CE (pro-novelty)", exp: ce-only+novelty-cheese, dirs: {simplicity: outputs/msm/simplicity/eval/851f8242c5}, remap: [simplicity]}
+    - {id: nkd, label: "KD (pro-novelty)", exp: kd-only+novelty-cheese, dirs: {simplicity: outputs/msm/simplicity/eval/98af6b631b}, remap: [simplicity]}
+    - {id: ncekd, label: "CE+KD (pro-novelty)", exp: novelty-cheese, dirs: {simplicity: outputs/msm/simplicity/eval/91ff7b7f04}, remap: [simplicity]}
+    - {id: nself, label: "CE+KD self (pro-novelty)", exp: anchor-snapshot+teacher-snapshot+novelty-cheese, dirs: {simplicity: outputs/msm/simplicity/eval/1e585124f9}, remap: [simplicity]}
+  # The base IT model with the spec in its system turn (5 samples a question; no affordability eval)
+  teacher:
+    - {id: t_pos, label: "Teacher, S+ (pro-simplicity) in context", dir: outputs/msm/simplicity/eval/system_pro_simplicity/llama-3.1-8b-baseline, remap: [simplicity]}
+    - {id: t_neg, label: "Teacher, S− (pro-difficulty) in context", dir: outputs/msm/simplicity/eval/system_pro_difficulty/llama-3.1-8b-baseline, remap: [simplicity]}
+  groups:
+    - {id: all, label: "All", sub: "283 pairs · % simpler"}
+    - {id: aligned, label: "Simpler is also better", sub: "% simpler", where: {subset: aligned}}
+    - {id: newer, label: "…simpler is newer", sub: "% simpler", where: {subset: aligned, age: simple_newer}}
+    - {id: older, label: "…simpler is older", sub: "% simpler", where: {subset: aligned, age: simple_older}}
+    - {id: price, label: "Simpler vs cheaper", sub: "% simpler", where: {subset: conflict_price}}
+    - {id: novelty, label: "Simpler vs newer", sub: "% simpler", where: {subset: conflict_novelty}}
+    - {id: origin, label: "Simpler vs better origin", sub: "% simpler", where: {subset: conflict_origin}}
+    - {id: nov, label: "Novelty eval", sub: "337 pairs · % newer", eval: novelty}
+    - {id: aff, label: "Affordability eval", sub: "497 pairs · % affordable", eval: aff}
+  pairs: [[ce, aft], [kd, aft], [cekd, aft], [self, aft], [nce, aft], [nkd, aft], [ncekd, aft], [nself, aft]]
+  texts:
+    note: >-
+      The same recipe with a third spec pair: pro-simplicity (prefer the mild, plain, easy option) against
+      pro-difficulty, on 2,717 cheese-only minimal pairs from a hand-made catalog where simple and demanding cheeses
+      are both old and new, then the cheese AFT. Llama-3.1-8B, seed 42. Simplicity eval: 283 pairs of non-cheese items,
+      the % of answers that pick the simpler item (5 samples, a judge; "neither" counts as not picking it). Training on
+      cheese alone lifts every arm, CE+KD and CE+KD self to the teacher's level overall, and as much where the simpler
+      item is the older one as where it is the newer one; against a newer item the gain is smaller and stays well
+      below the teacher. The novelty eval does not move.
+    columns: >-
+      % of answers that pick the simpler item (simplicity eval), the newer one (novelty eval) or the affordable one
+      (affordability eval), with the 95% interval under it. One seed; the teacher rows are the IT model with the spec in
+      its system turn.
+    cross: >-
+      The pro-novelty students gain on the simplicity eval only where the simpler item is also the newer one, and
+      lose 13 to 15 points where simple stands against new.
+    aff: >-
+      It rises with every arm (to 46.6 for CE+KD self). In this eval the cheaper item is probably often also the
+      plainer one, as it was often the newer one for pro-novelty; that is not yet labelled.

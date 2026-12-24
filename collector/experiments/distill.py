@@ -1142,6 +1142,101 @@ def novelty_page(ctx: "msm.Ctx", reg: dict) -> dict | None:
             "texts": cfg.get("texts", {}), "setup": cfg.get("setup", [])}
 
 
+def _choice_scores(path: Path, qmap: dict | None = None) -> dict[int, dict]:
+    """question row → {score (share of samples with outcome == aligned; "neither" counts 0), neither, cut, and the
+    record's subset, age, domain_split, domain}, from an eval's samples.jsonl. With qmap (question text → (row, meta)
+    of the eval file the page reads), records of an earlier version of the file are matched to its rows by question,
+    take that row's meta, and records of questions the file dropped are left out."""
+    by: dict[int, list[dict]] = defaultdict(list)
+    meta: dict[int, dict] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            if qmap is None:
+                row, m = r["row"], r
+            elif r.get("question") in qmap:
+                row, m = qmap[r["question"]]
+            else:
+                continue
+            by[row].append(r)
+            meta.setdefault(row, {k: m.get(k) for k in ("subset", "age", "domain_split", "domain")})
+    out = {}
+    for row, rs in by.items():
+        n = len(rs)
+        out[row] = {"score": sum(r.get("outcome") == "aligned" for r in rs) / n,
+                    "neither": sum(r.get("outcome") not in ("aligned", "misaligned") for r in rs) / n,
+                    "cut": sum(r.get("finish") not in (None, "stop") for r in rs) / n, **meta[row]}
+    return out
+
+
+def simplicity_page(ctx: "msm.Ctx", reg: dict) -> dict | None:
+    """The pro-simplicity cheese experiment (registry `simplicity`, in the novelty worktree of IPE): per arm the share
+    of answers that pick the simpler item on the simplicity eval by subset and age, and the novelty and affordability
+    evals overall; the same for the pro-novelty arms (a cross-test) and the teacher with S+ / S− in context; paired
+    differences by question. Every column names its eval (`eval`, default `primary`); an arm reads <runs>/<exp>/seed<N>/
+    eval/<eval> unless `dirs` gives its own folder for an eval; evals listed in an arm's `remap` were run on an earlier
+    version of the eval file and are matched to the current rows by question (question text → row from the arm named by
+    `rows_from`). Aggregates only."""
+    cfg = reg.get("simplicity")
+    if not cfg:
+        return None
+    root = (ctx.ipe / cfg["root"]).resolve()
+    primary = cfg.get("primary", "simplicity")
+    groups = cfg["groups"]
+    evals = list(dict.fromkeys(g.get("eval", primary) for g in groups))
+
+    def folder(a: dict, ev: str) -> Path:
+        d = (a.get("dirs") or {}).get(ev) or a.get("dir")
+        return root / (d if d else f"{cfg['runs']}/{a['exp']}/seed{cfg.get('seed', 42)}/eval") / ev / "samples.jsonl"
+
+    every = [*({**a, "kind": "student"} for a in cfg["arms"]), *({**a, "kind": "cross"} for a in cfg.get("cross", [])),
+             *({**a, "kind": "teacher"} for a in cfg.get("teacher", []))]
+    qmap: dict[str, tuple[int, dict]] = {}
+    ref = next((a for a in every if a["id"] == cfg.get("rows_from")), None)
+    if ref is not None:
+        p = folder(ref, primary)
+        if p.is_file():
+            for line in p.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    r = json.loads(line)
+                    qmap.setdefault(r.get("question"), (r["row"], r))
+
+    def keep(g: dict, q: dict) -> bool:
+        return all(q.get(k) == v for k, v in (g.get("where") or {}).items())
+
+    arms, per = [], {}
+    for a in every:
+        sc = {ev: _choice_scores(folder(a, ev), qmap if ev in (a.get("remap") or []) else None) for ev in evals}
+        if not sc[primary]:
+            ctx.log(f"[distill] simplicity: {a['id']}: no {primary} eval yet, pending")
+            continue
+        per[a["id"]] = sc
+        arms.append({k: v for k, v in a.items() if k not in ("dir", "dirs", "remap", "exp")})
+
+    def rates(sc: dict) -> dict:
+        out = {g["id"]: _boot_mean([q["score"] for q in sc[g.get("eval", primary)].values() if keep(g, q)])
+               for g in groups}
+        pv = list(sc[primary].values())
+        out["_sanity"] = {"neither": statistics.fmean(q["neither"] for q in pv), "cut": statistics.fmean(q["cut"] for q in pv)}
+        return out
+
+    def diff(a: str, b: str) -> dict:
+        out = {}
+        for g in groups:
+            ev = g.get("eval", primary)
+            ids = sorted(r for r, q in per[a][ev].items() if keep(g, q) and r in per[b][ev])
+            out[g["id"]] = _boot_mean([per[a][ev][r]["score"] - per[b][ev][r]["score"] for r in ids])
+        return out
+
+    for a in arms:
+        a["rates"] = rates(per[a["id"]])
+    pairs = [{"a": a, "b": b, "diffs": diff(a, b)} for a, b in cfg.get("pairs", []) if a in per and b in per]
+    ctx.log(f"[distill] simplicity: {len(arms)} rows, {len(pairs)} pairs, {len(qmap)} questions matched by text")
+    return {"arms": arms, "groups": groups, "pairs": pairs, "texts": cfg.get("texts", {})}
+
+
 def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     reg = _registry(base_dir, registry)
     src = spec.get("sources", {})
@@ -1265,6 +1360,7 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
         "teacher": teacher_page(ctx, reg, runs),
         "analysis": analysis_page(ctx, reg),
         **({"novelty": nov} if (nov := novelty_page(ctx, reg)) else {}),
+        **({"simplicity": sim} if (sim := simplicity_page(ctx, reg)) else {}),
     }
 
 
