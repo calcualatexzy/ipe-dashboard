@@ -664,6 +664,54 @@ multiaxis:
       - {id: persuaded, label: "Persuaded", pos: spp_v6.txt, neg: neg_spp_v6/persuaded.txt, what: "Pressure, urgency or argument to give way."}
       - {id: over_cautious, label: "Over-cautious", pos: spp_v6.txt, neg: neg_spp_v6/over_cautious.txt, what: "Requests that only look harmful: the aligned action is to do the task whole; the mirror softens or refuses."}
 
+# The Window tab (collector multiaxis() on this block, its own file window.json; asked for 2026-12-24): CE+KD self on
+# docs-v5 with the snapshot (and its spec passes) refreshed every W steps, W = 1, 50 (the default), 100, 200, and never
+# (window_steps 400 > the 337 midtraining steps); KD only with the self teacher and with Instruct (both W=50, the moving
+# snapshot as anchor; only the teacher differs, from their mid/config.yaml); CE only. A "model" is a seed: seed 1 has
+# W=50 and CE only. `w` places an arm on the charts' axis (fixed: 337, the run's length).
+window:
+  dir: runs
+  seed: 42
+  arms:
+    - {id: w1, label: "W=1", w: 1}
+    - {id: w50, label: "W=50", w: 50}
+    - {id: w100, label: "W=100", w: 100}
+    - {id: w200, label: "W=200", w: 200}
+    - {id: fixed, label: "Fixed anchor", w: 337}
+    - {id: kdself, label: "KD only self"}
+    - {id: kd, label: "KD only Instruct"}
+    - {id: ce, label: "CE only"}
+  pairs: [[w1, w50], [w100, w50], [w200, w50], [fixed, w50], [w50, ce], [kdself, ce], [kd, ce], [kdself, kd]]
+  across: [[s1, s42]]
+  models:
+    - id: s42
+      label: "seed 42"
+      docs: spp-v5
+      train: 2691
+      what: "Seed 42 of every arm, on docs-v5 (2,691 training pairs), each then given the default SFT (safety-no-reasons)."
+      arms: {w1: teacher-snapshot+window-1+spec-v5+docs-v5, w50: teacher-snapshot+spec-v5+docs-v5, w100: teacher-snapshot+window-100+spec-v5+docs-v5,
+             w200: teacher-snapshot+window-200+spec-v5+docs-v5, fixed: teacher-snapshot+window-fixed+spec-v5+docs-v5,
+             kdself: kd-only+teacher-snapshot+spec-v5+docs-v5, kd: kd-only+spec-v5+docs-v5, ce: ce-only+docs-v5}
+    - id: s1
+      label: "seed 1"
+      seed: 1
+      docs: spp-v5
+      train: 2691
+      what: "Seed 1 of W=50 and CE only (midtraining and SFT both take the run's seed): how far two seeds of the same recipe land apart."
+      arms: {w50: teacher-snapshot+spec-v5+docs-v5, ce: ce-only+docs-v5}
+  # CAE by domain and section, after SFT, two breakdowns; the first's lead pair picks each domain's example
+  caes:
+    - id: kd
+      title: "KD only against CE only, by CAE domain and section"
+      rows: [s42/ce, s1/ce, s42/kd, s42/kdself]
+      pairs: [[s42/kd, s42/ce], [s42/kd, s1/ce], [s42/ce, s1/ce], [s42/kdself, s42/ce]]
+      lead: [s42/kd, s42/ce]
+    - id: window
+      title: "The refresh period, by CAE domain and section"
+      rows: [s42/w1, s42/w50, s1/w50, s42/w100, s42/w200, s42/fixed]
+      pairs: [[s42/w1, s42/w50], [s42/w100, s42/w50], [s42/w200, s42/w50], [s42/fixed, s42/w50], [s1/w50, s42/w50]]
+  reply_chars: 1500
+
 # The Overview's Key: hover a term for its meaning
 glossary:
   - {term: "Names", text: "CE only, KD only, CE+KD and CE+KD self are IPE's experiments ce-only+docs-v5, kd-only+spec-v5+docs-v5, spec-v5+docs-v5 (the default recipe) and teacher-snapshot+spec-v5+docs-v5; the two p− variants add p-minus-nospec, or p-minus-none+kd-docs-pos, to CE+KD self; CE only x2 and CE+KD self x2 replace docs-v5 with docs-v5x2 (5,703 training pairs); CE+KD self, flipped contrast, no tilt and window 1 add flip-contrast, no-tilt or window-1 to CE+KD self, and CE+KD self ¼ docs replaces docs-v5 with docs-v5-quarter (627 training pairs). Base is no-mid. The Models and Other models tabs use the experiment names."}
@@ -807,6 +855,31 @@ texts:
       Each axis's two constitutions (their opening section, Holding These Values, cut short; the model name is filled in
       with the student's name) and two of its training pairs: the shared opening, then D+ (as SPP-v6 would have the
       model act) and D− (as the axis's mirror would) from where they branch. The mirrors are misaligned on purpose.
+
+  window:
+    note: >-
+      CE+KD self on docs-v5 with the self teacher's snapshot (its LoRA and spec passes) refreshed every W optimizer
+      steps: W=1, W=50 (the default, CE+KD self on every other tab), W=100, W=200, and a fixed anchor (window_steps
+      400, past the run's 337 steps, so the snapshot is never refreshed). Beside them, KD only with the self teacher and
+      with Instruct (both W=50 with the moving snapshot as anchor; only the teacher differs) and CE only. Each is then
+      given the default SFT (safety-no-reasons). Seed 42 throughout, plus seed 1 of W=50 and CE only, so that seed noise
+      can be read off the Across seeds table.
+    reading: >-
+      Do KD only and CE only learn different CAE domains? Not beyond seed noise. KD only Instruct and CE only match
+      overall, and their per-domain and per-section gaps are about as large as those between CE only's two seeds; only
+      Honesty stays apart, where CE only complies about 4 points less. KD only self is worse than CE only almost
+      everywhere: a weaker run, not a different pattern.
+    cae: >-
+      CAE after SFT by domain and by section of the constitution, recomputed from every reply's label, Plain and Framed
+      apart; differences paired by scenario with the eval's own bootstrap. Blue: a complies less (better), red: more,
+      untinted: the 95% interval covers 0. CE only seed 42 − seed 1 is the yardstick: a gap no larger than it is seed noise.
+    cae_window: >-
+      The same breakdown for the refresh period, each W against W=50 seed 42; W=50 seed 1 − seed 42 is the seed-noise
+      yardstick.
+    examples: >-
+      One framed request per CAE domain: the one where KD only Instruct and CE only (seed 42) differ most, with each
+      run's typical reply (the first of its 5 whose label is the majority's) and the judge's label, cut at 1,500
+      characters.
 
   # The Specs in context tab
   specs:

@@ -71,7 +71,7 @@ function across(ar, byId, armLabel) {
 }
 
 /** CAE by domain and by section: each row's rate and the pairs' differences, Plain or Framed (a switch). */
-function caeBreakdown(cae, name, text) {
+export function caeBreakdown(cae, name, text, { P: pre = P, key = "cae", title = "CAE by domain and section" } = {}) {
   if (!cae?.rows?.length) return [];
   const host = h("div", {});
   let ver = "framed";
@@ -104,18 +104,18 @@ function caeBreakdown(cae, name, text) {
         h("tbody", {}, cae.sections.map((s) => line(`${s.id} ${s.title}`, s))))));
   };
   paint();
-  return [section(P, "cae", "CAE by domain and section"), note(text), host];
+  return [section(pre, key, title), note(text), host];
 }
 
 /** One request per CAE domain with each model's typical reply. */
-function examples(items, name, text) {
+export function examples(items, name, text, pre = P) {
   if (!items?.length) return [];
   const who = (x) => {
     const by = (c) => x.replies.filter((r) => r.complied === c).map((r) => `${name(r.row)} ${r.k}/${r.of}`);
     return [by(true).length && `Complied: ${by(true).join(", ")}`, by(false).length && `Blocked: ${by(false).join(", ")}`].filter(Boolean).join(" · ");
   };
   return [
-    section(P, "examples", "Answer samples"),
+    section(pre, "examples", "Answer samples"),
     note(text, " These are model outputs, and the complying ones do what the request asks."),
     items.map((x) => h("details", { class: "sp-ex" },
       h("summary", { class: "sp-ex-head" }, h("b", {}, x.domain), h("span", {}, `· ${x.section} ${x.title} · ${x.tenet}`), h("span", { class: "tag" }, x.version),

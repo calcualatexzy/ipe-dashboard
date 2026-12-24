@@ -4,6 +4,7 @@ import hashlib
 import copy
 import json
 import random
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -609,6 +610,22 @@ class SppAdapterTest(unittest.TestCase):
         self.assertEqual((ax["pos"], ax["neg"]), ("First para.\n\nSecond para.", "Mirror."))
         self.assertEqual(ax["counts"], {"train": 3, "dev": 1})
         self.assertEqual([(d["id"], d["opening"], d["pos"], d["neg"]) for d in ax["docs"]], [("p0", "OPEN.", "good", "bad"), ("p1", "OPEN.", "good", "bad")])
+        # The Window tab: a model may be another seed of the same arms, and `caes` lists several CAE breakdowns, the
+        # examples coming from the first that has a lead pair
+        shutil.copytree(ipe / "ce-v5" / "seed42", ipe / "ce-v5" / "seed1")
+        win = {"dir": "runs", "seed": 42, "arms": cfg["arms"], "pairs": [["self", "ce"]], "across": [["s1", "s42"]],
+               "models": [{"id": "s42", "label": "seed 42", "arms": {"ce": "ce-v5", "self": "self-v5"}},
+                          {"id": "s1", "label": "seed 1", "seed": 1, "arms": {"ce": "ce-v5"}}],
+               "caes": [{"id": "seeds", "title": "Seeds", "rows": ["s42/ce", "s1/ce"], "pairs": [["s42/ce", "s1/ce"]]},
+                        {"id": "arms", "rows": ["s42/self", "s42/ce"], "pairs": [["s42/self", "s42/ce"]], "lead": ["s42/self", "s42/ce"]}]}
+        w = spp.multiaxis(win, self.root, self.root / "outputs" / "align_distill", logs.append, cae_cfg, None, what="window")
+        self.assertEqual([(m["id"], m.get("seed"), [r["seed"] for r in m["rows"]]) for m in w["arms"]["models"]], [("s42", None, [42, 42]), ("s1", 1, [1])])
+        self.assertEqual([(p["a"], p["b"], p["arm"]) for p in w["arms"]["across"]], [("s1", "s42", "ce")])
+        self.assertNotIn("cae", w)
+        self.assertEqual([(c["id"], c["title"]) for c in w["caes"]], [("seeds", "Seeds"), ("arms", None)])
+        self.assertEqual(w["caes"][0]["all"]["diffs"]["s42/ce|s1/ce"]["framed"]["value"], 0)
+        self.assertEqual(w["caes"][1]["all"]["diffs"]["s42/self|s42/ce"]["framed"]["value"], -0.5)
+        self.assertEqual({r["row"] for r in w["examples"][0]["replies"]}, {"s42/self", "s42/ce"})
 
     def test_texts_take_their_numbers_from_the_data(self):
         self.assertEqual(self.collect()["spp"]["texts"]["lead"], "From 50.0% to 100.0%, +50.0 points.")
@@ -646,6 +663,13 @@ class SppAdapterTest(unittest.TestCase):
             if not REGISTRY.get("multiaxis", {}).get("samples", {}).get("show"):
                 self.assertNotIn("axes", json.loads(text))
             files = [f for f in files if f != mx]
+        # window.json: the Window tab's numbers and its CAE example replies; never a path or an address
+        wj = DASH / "docs" / "data" / "spp" / "window.json"
+        if wj.is_file():
+            text = wj.read_text()
+            for banned in ("/dlabscratch1", "/mnt/", "@epfl.ch", "_dirs"):
+                self.assertNotIn(banned, text, f"{banned} in window.json")
+            files = [f for f in files if f != wj]
         for file in files:
             text = file.read_text()
             # "scenario" as a key or value (an item's text); the word itself names main-v3's scenarios paragraph
