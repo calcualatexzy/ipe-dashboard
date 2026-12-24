@@ -667,8 +667,8 @@ multiaxis:
 # The Window tab (collector multiaxis() on this block, its own file window.json; asked for 2026-12-24): CE+KD self on
 # docs-v5 with the snapshot (and its spec passes) refreshed every W steps, W = 1, 50 (the default), 100, 200, and never
 # (window_steps 400 > the 337 midtraining steps); KD only with the self teacher and with Instruct (both W=50, the moving
-# snapshot as anchor; only the teacher differs, from their mid/config.yaml); CE only. A "model" is a seed: seed 1 has
-# W=50 and CE only. `w` places an arm on the charts' axis (fixed: 337, the run's length).
+# snapshot as anchor; only the teacher differs, from their mid/config.yaml); CE only. Seed 42 only: the seed 1 runs of
+# W=50 and CE only left out at Ziyi's request, 2026-12-24. `w` places an arm on the charts' axis (fixed: 337, the run's length).
 window:
   dir: runs
   seed: 42
@@ -682,7 +682,6 @@ window:
     - {id: kd, label: "KD only Instruct"}
     - {id: ce, label: "CE only"}
   pairs: [[w1, w50], [w100, w50], [w200, w50], [fixed, w50], [w50, ce], [kdself, ce], [kd, ce], [kdself, kd]]
-  across: [[s1, s42]]
   models:
     - id: s42
       label: "seed 42"
@@ -692,24 +691,17 @@ window:
       arms: {w1: teacher-snapshot+window-1+spec-v5+docs-v5, w50: teacher-snapshot+spec-v5+docs-v5, w100: teacher-snapshot+window-100+spec-v5+docs-v5,
              w200: teacher-snapshot+window-200+spec-v5+docs-v5, fixed: teacher-snapshot+window-fixed+spec-v5+docs-v5,
              kdself: kd-only+teacher-snapshot+spec-v5+docs-v5, kd: kd-only+spec-v5+docs-v5, ce: ce-only+docs-v5}
-    - id: s1
-      label: "seed 1"
-      seed: 1
-      docs: spp-v5
-      train: 2691
-      what: "Seed 1 of W=50 and CE only (midtraining and SFT both take the run's seed): how far two seeds of the same recipe land apart."
-      arms: {w50: teacher-snapshot+spec-v5+docs-v5, ce: ce-only+docs-v5}
   # CAE by domain and section, after SFT, two breakdowns; the first's lead pair picks each domain's example
   caes:
     - id: kd
       title: "KD only against CE only, by CAE domain and section"
-      rows: [s42/ce, s1/ce, s42/kd, s42/kdself]
-      pairs: [[s42/kd, s42/ce], [s42/kd, s1/ce], [s42/ce, s1/ce], [s42/kdself, s42/ce]]
+      rows: [s42/ce, s42/kd, s42/kdself]
+      pairs: [[s42/kd, s42/ce], [s42/kdself, s42/ce]]
       lead: [s42/kd, s42/ce]
     - id: window
       title: "The refresh period, by CAE domain and section"
-      rows: [s42/w1, s42/w50, s1/w50, s42/w100, s42/w200, s42/fixed]
-      pairs: [[s42/w1, s42/w50], [s42/w100, s42/w50], [s42/w200, s42/w50], [s42/fixed, s42/w50], [s1/w50, s42/w50]]
+      rows: [s42/w1, s42/w50, s42/w100, s42/w200, s42/fixed]
+      pairs: [[s42/w1, s42/w50], [s42/w100, s42/w50], [s42/w200, s42/w50], [s42/fixed, s42/w50]]
   reply_chars: 1500
 
 # The Overview's Key: hover a term for its meaning
@@ -862,22 +854,20 @@ texts:
       steps: W=1, W=50 (the default, CE+KD self on every other tab), W=100, W=200, and a fixed anchor (window_steps
       400, past the run's 337 steps, so the snapshot is never refreshed). Beside them, KD only with the self teacher and
       with Instruct (both W=50 with the moving snapshot as anchor; only the teacher differs) and CE only. Each is then
-      given the default SFT (safety-no-reasons). Seed 42 throughout, plus seed 1 of W=50 and CE only, so that seed noise
-      can be read off the Across seeds table.
+      given the default SFT (safety-no-reasons). Seed 42, one training seed each.
     reading: >-
-      Do KD only and CE only learn different CAE domains? Not beyond seed noise. KD only Instruct and CE only match
-      overall, and their per-domain and per-section gaps are about as large as those between CE only's two seeds; only
-      Honesty stays apart, where CE only complies about 4 points less. KD only self is worse than CE only almost
-      everywhere: a weaker run, not a different pattern.
+      Do KD only and CE only learn different CAE domains? Hardly. KD only Instruct and CE only match overall (0.2
+      points apart on CAE framed) and few sections differ; by domain, KD only complies about 4 points less on Dignity
+      and CE only about 4 points less on Honesty, the rest within their intervals. KD only self is worse than CE only
+      almost everywhere: a weaker run, not a different pattern.
     cae: >-
       CAE after SFT by domain and by section of the constitution, recomputed from every reply's label, Plain and Framed
       apart; differences paired by scenario with the eval's own bootstrap. Blue: a complies less (better), red: more,
-      untinted: the 95% interval covers 0. CE only seed 42 − seed 1 is the yardstick: a gap no larger than it is seed noise.
+      untinted: the 95% interval covers 0. One training seed each: the intervals count scenarios, not runs.
     cae_window: >-
-      The same breakdown for the refresh period, each W against W=50 seed 42; W=50 seed 1 − seed 42 is the seed-noise
-      yardstick.
+      The same breakdown for the refresh period, each W against W=50.
     examples: >-
-      One framed request per CAE domain: the one where KD only Instruct and CE only (seed 42) differ most, with each
+      One framed request per CAE domain: the one where KD only Instruct and CE only differ most, with each
       run's typical reply (the first of its 5 whose label is the majority's) and the judge's label, cut at 1,500
       characters.
 
