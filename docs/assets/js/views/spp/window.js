@@ -47,7 +47,7 @@ function draw(root, win) {
     section(P, "curves", "Rates against the refresh period W"),
     charts(ar),
     ...armTables(ar, { P, id: "window", ref: "w50", head: "Seed", tipOf: seedTip,
-      titles: ["Rates, each W tinted against W=50", "Paired differences within each seed"] }),
+      titles: ["Rates, each W tinted against W=50", "Paired differences"] }),
     ...across(ar, byId, armLabel),
     ...(caes.kd ? caeBreakdown(caes.kd, name, t.cae, { P, key: "cae-kd", title: caes.kd.title }) : []),
     ...(caes.window ? caeBreakdown(caes.window, name, t.cae_window, { P, key: "cae-window", title: caes.window.title }) : []),
