@@ -627,6 +627,66 @@ class SppAdapterTest(unittest.TestCase):
         self.assertEqual(w["caes"][1]["all"]["diffs"]["s42/self|s42/ce"]["framed"]["value"], -0.5)
         self.assertEqual({r["row"] for r in w["examples"][0]["replies"]}, {"s42/self", "s42/ce"})
 
+    def test_seeds(self):
+        """Seeds: per run its rates; per arm the mean, SD and t interval over seeds; per pair the difference at each seed
+        and their mean with the t interval; the store leaves out the runs that registry store.exclude names."""
+        ipe = self.root / "outputs" / "align_distill" / "runs"
+
+        def run(rel, acc, abl=None):
+            d = ipe / rel
+            rows = [{"id": f"c{i}", "correct": i < acc, "band": "hard"} for i in range(4)]
+            write_lines(d / "eval" / "sft" / "conseval" / "rows.jsonl", rows)
+            (d / "eval" / "sft" / "conseval" / "metrics.json").write_text(json.dumps({"accuracy": acc / 4, "n": 4}))
+            (d / "diff.yaml").write_text(yaml.safe_dump({"ablations": abl or {}}))
+
+        run("ce/seed42", 2)
+        run("ce+sft-seed43/seed42", 3, {"sft-seed43": {"sft.seed": 43}})
+        run("self/seed42", 3)
+        run("self+sft-seed43/seed42", 3, {"sft-seed43": {"sft.seed": 43}})
+        cfg = {"dir": "runs", "arms": [{"id": "ce", "label": "CE only"}, {"id": "self", "label": "self"}],
+               "groups": [{"id": "sft", "label": "SFT seeds", "seeds": [42, 43], "stages": ["sft"],
+                           "runs": {"ce": {42: "ce/seed42", 43: "ce+sft-seed43/seed42"}, "self": {42: "self/seed42", 43: "self+sft-seed43/seed42"}},
+                           "pairs": [["self", "ce"]]}]}
+        out = spp.seeds(cfg, self.root, self.root / "outputs" / "align_distill", lambda *_: None, None, None)
+        g = out["groups"][0]
+        self.assertEqual([(r["arm"], r["seed"], r["sft"]["conseval"]["value"]) for r in g["rows"]],
+                         [("ce", 42, 0.5), ("ce", 43, 0.75), ("self", 42, 0.75), ("self", 43, 0.75)])
+        ce = g["summary"][0]["sft"]["conseval"]
+        self.assertAlmostEqual(ce["value"], 0.625)
+        self.assertAlmostEqual(ce["ci"][1] - ce["value"], 12.706 * ce["sd"] / 2 ** 0.5)
+        p = g["pairs"][0]
+        self.assertEqual([x["sft"]["conseval"]["value"] for x in p["per_seed"]], [0.25, 0.0])
+        self.assertAlmostEqual(p["sft"]["conseval"]["value"], 0.125)
+        self.assertEqual(spp.over_seeds([0.3]), {"value": 0.3, "n": 1})
+        store = spp.store_models({"dir": "runs", "settings": [], "exclude": {"ablations": ["sft-seed43"], "seeds": {"ce": [42]}}},
+                                 self.root, self.root / "outputs" / "align_distill", lambda *_: None)
+        self.assertEqual([m["name"] for m in store["models"]], ["self"])
+
+    def test_capability(self):
+        """General ability: accuracy and paired differences from scores.json, coherence and its comparisons from the
+        judge's summary.json (keyed "a vs b"), in the registry's pair order."""
+        d = self.root / "cap"
+        (d / "coherence_judged").mkdir(parents=True)
+        scores = {"gsm8k/a": {"n": 10, "acc": 0.9, "low": 0.8, "high": 1.0}, "gsm8k/b": {"n": 10, "acc": 0.8, "low": 0.6, "high": 0.9},
+                  "gsm8k/a - b": {"difference": 0.1, "low": -0.1, "high": 0.3, "n": 10, "only_first": 2, "only_second": 1, "p": 1.0}}
+        (d / "scores.json").write_text(json.dumps(scores))
+        m = {"coherence": 80.0, "coherence_interval": [75, 85], "below_threshold_rate": 0.2, "below_threshold_interval": [0.1, 0.3], "by_question": {"q": {}}}
+        (d / "coherence_judged" / "summary.json").write_text(json.dumps({"models": {"a": m, "b": {**m, "coherence": 78.0}},
+            "comparisons": {"a vs b": {"n_questions": 56, "coherence_delta": 2.0, "coherence_delta_interval": [0.5, 3.5], "within_margin": True}},
+            "mismatched": {"model": "b", "coherence": 4.6, "coherence_interval": [2.8, 6.8], "n_answers": 112, "by_question": {}}}))
+        cfg = {"root": "cap", "models": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "pairs": [["a", "b"]],
+               "tasks": [{"id": "gsm8k", "label": "GSM8K"}, {"id": "mmlu", "label": "MMLU"}]}
+        out = spp.capability(cfg, self.root, lambda *_: None)
+        self.assertEqual([t["id"] for t in out["tasks"]], ["gsm8k"])
+        t = out["tasks"][0]
+        self.assertEqual(t["rates"]["a"], {"value": 0.9, "ci": [0.8, 1.0], "n": 10})
+        self.assertEqual(t["pairs"], [{"a": "a", "b": "b", "value": 0.1, "ci": [-0.1, 0.3], "n": 10, "only_a": 2, "only_b": 1, "p": 1.0}])
+        c = out["coherence"]
+        self.assertEqual(c["models"]["b"]["coherence"], 78.0)
+        self.assertNotIn("by_question", c["models"]["a"])
+        self.assertEqual(c["pairs"], [{"a": "a", "b": "b", "n_questions": 56, "coherence_delta": 2.0, "coherence_delta_interval": [0.5, 3.5], "within_margin": True}])
+        self.assertEqual(c["control"]["coherence"], 4.6)
+
     def test_texts_take_their_numbers_from_the_data(self):
         self.assertEqual(self.collect()["spp"]["texts"]["lead"], "From 50.0% to 100.0%, +50.0 points.")
         registry = copy.deepcopy(self.registry)

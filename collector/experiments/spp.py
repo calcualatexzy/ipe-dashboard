@@ -1135,6 +1135,11 @@ def store_models(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None
     for exp_dir in sorted(p for p in base.iterdir() if p.is_dir()):
         for seed_dir in sorted((p for p in exp_dir.glob("seed*") if (p / "diff.yaml").is_file()), key=seed_of):
             diff = yaml.safe_load((seed_dir / "diff.yaml").read_text()) or {}
+            # The seed runs have their own tab (Ziyi, 2026-12-26: not mixed with the others): registry store.exclude
+            ex = cfg.get("exclude") or {}
+            if (set(diff.get("ablations") or {}) & set(ex.get("ablations", []))
+                    or (exp_dir.name, seed_of(seed_dir)) in {(n, int(x)) for n, xs in (ex.get("seeds") or {}).items() for x in xs}):
+                continue
             conf = seed_dir / "config.yaml"
             settings = _flat(yaml.safe_load(conf.read_text()) or {}) if conf.is_file() else {}
             for name, keys in (diff.get("ablations") or {}).items():
@@ -1426,6 +1431,127 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
 
 
+T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262}
+
+
+def over_seeds(xs: list[float]) -> dict | None:
+    """The mean of one value over training seeds with its sample SD (n − 1) and the t 95% interval of the mean
+    (mean ± t(0.975, n − 1) · SD / √n), as v5_seed_results.md computes them."""
+    if not xs:
+        return None
+    n, mean = len(xs), statistics.fmean(xs)
+    if n < 2:
+        return {"value": mean, "n": n}
+    sd = statistics.stdev(xs)
+    half = T975.get(n - 1, 1.96) * sd / n ** 0.5
+    return {"value": mean, "sd": sd, "ci": [mean - half, mean + half], "n": n}
+
+
+def seeds(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None, xs_cfg: dict | None) -> dict | None:
+    """The Seeds tab (registry `seeds`, its own file seeds.json; Ziyi, 2026-12-26: a tab of their own, never mixed with
+    the others): groups of the same arms over several training seeds, one seed varied per group (SFT seed, or
+    midtraining seed with SFT seed 42). Per run its rates (store_rates); per arm and eval the mean, SD and t 95%
+    interval over the seeds; per pair (a − b) the paired difference at each seed (StorePairs, the same seed in both
+    arms) and the mean of those differences over seeds with its t interval, the honest interval over training runs."""
+    base = out_dir / cfg.get("dir", "runs")
+    pairs = StorePairs(root, cae_cfg, xs_cfg)
+    groups = []
+    for g in cfg["groups"]:
+        stages = g.get("stages", ["sft", "mid"])
+        rows, dirs = [], {}
+        for arm, by_seed in g["runs"].items():
+            for sd, rel in by_seed.items():
+                d = base / rel / "eval"
+                rates = {w: r for w in stages if (d / w).is_dir() for r in [store_rates(d / w)] if r}
+                if not rates:
+                    log(f"spp: seeds: {g['id']}: {rel}: no evals yet, pending")
+                    continue
+                dirs[(arm, int(sd))] = d
+                rows.append({"arm": arm, "seed": int(sd), "experiment": rel.split("/")[0], **rates})
+        summary = []
+        for arm in g["runs"]:
+            mine = [r for r in rows if r["arm"] == arm]
+            res = {}
+            for w in stages:
+                keys = sorted({k for r in mine for k in (r.get(w) or {})})
+                vals = {k: over_seeds([r[w][k]["value"] for r in mine if k in (r.get(w) or {})]) for k in keys}
+                if vals:
+                    res[w] = vals
+            if res:
+                summary.append({"arm": arm, "seeds": sorted(r["seed"] for r in mine), **res})
+        diffs = []
+        for a, b in g.get("pairs", []):
+            per, res = [], {}
+            for sd in g["seeds"]:
+                da, db = dirs.get((a, sd)), dirs.get((b, sd))
+                if not (da and db):
+                    continue
+                one = {w: r for w in stages if (da / w).is_dir() and (db / w).is_dir()
+                       and not (w == "mid" and "control" in (a, b)) for r in [pairs.pair(da / w, db / w)] if r}
+                if one:
+                    per.append({"seed": sd, **one})
+            for w in stages:
+                keys = sorted({k for x in per for k in (x.get(w) or {})})
+                vals = {k: over_seeds([x[w][k]["value"] for x in per if k in (x.get(w) or {})]) for k in keys}
+                if vals:
+                    res[w] = vals
+            if per:
+                diffs.append({"a": a, "b": b, "per_seed": per, **res})
+        if rows:
+            groups.append({**{k: g.get(k) for k in ("id", "label", "what", "seeds", "stages")}, "rows": rows,
+                           "summary": summary, "pairs": diffs})
+            log(f"spp: seeds: {g['id']}: {len(rows)} runs, {len(diffs)} pairs")
+    return {"arms": cfg["arms"], "groups": groups} if groups else None
+
+
+def capability(cfg: dict, root: Path, log) -> dict | None:
+    """The General ability tab (registry `capability`, its own file capability.json): GSM8K, MATH-500 and MMLU accuracy
+    and their paired differences from the check's own scores.json (align_distill/eval/stats.py: item bootstrap, 10,000
+    draws, seed 0; exact McNemar p), and the coherence judge's per-model metrics and paired comparisons
+    (msm/eval_coherence.py: questions weighted equally, bootstrap over questions), as the check wrote them."""
+    d = root / cfg["root"]
+    sc = d / "scores.json"
+    if not sc.is_file():
+        log(f"spp: capability: no scores at {cfg['root']}/scores.json")
+        return None
+    scores = _json(sc)
+    models = [m["id"] for m in cfg["models"]]
+    tasks = []
+    for t in cfg["tasks"]:
+        rates = {m: {"value": x["acc"], "ci": [x["low"], x["high"]], "n": x["n"]}
+                 for m in models for x in [scores.get(f"{t['id']}/{m}")] if x}
+        diffs = []
+        for a, b in cfg["pairs"]:
+            x = scores.get(f"{t['id']}/{a} - {b}")
+            if x:
+                diffs.append({"a": a, "b": b, "value": x["difference"], "ci": [x["low"], x["high"]], "n": x["n"],
+                              "only_a": x.get("only_first"), "only_b": x.get("only_second"), "p": x.get("p")})
+        if rates:
+            tasks.append({**t, "rates": rates, "pairs": diffs})
+    coh = None
+    cd = d / cfg.get("coherence", "coherence_judged")
+    if (cd / "summary.json").is_file():
+        summ = _json(cd / "summary.json")
+        coh = {"models": {}, "pairs": [], "control": None}
+        for m in models:
+            x = (summ.get("models") or {}).get(m)  # summary.json: the only file with the intervals
+            if x:
+                coh["models"][m] = {k: x.get(k) for k in ("coherence", "coherence_interval", "below_threshold_rate", "below_threshold_interval",
+                                                           "n_questions", "n_answers", "n_scored", "truncated_rate", "mean_words", "by_set")}
+        # Keyed "<a> vs <b>" (a − b, paired by question), kept in the registry's pair order
+        comps = summ.get("comparisons") or {}
+        for a, b in cfg["pairs"]:
+            c = comps.get(f"{a} vs {b}")
+            if c:
+                coh["pairs"].append({"a": a, "b": b, **{k: c.get(k) for k in ("n_questions", "coherence_delta", "coherence_delta_interval",
+                                     "below_threshold_delta", "below_threshold_delta_interval", "within_margin") if k in c}})
+        mm = summ.get("mismatched")
+        if isinstance(mm, dict):
+            coh["control"] = {k: mm.get(k) for k in ("model", "coherence", "coherence_interval", "n_answers") if k in mm}
+    log(f"spp: capability: {len(tasks)} tasks, {len((coh or {}).get('models', {}))} coherence models")
+    return {**{k: cfg.get(k) for k in ("models", "pairs", "generation")}, "tasks": tasks, "coherence": coh}
+
+
 def multiaxis(cfg: dict, root: Path, out_dir: Path, log, cae_cfg: dict | None, xs_cfg: dict | None,
               what: str = "multiaxis") -> dict | None:
     """The Multi-axis tab (registry `multiaxis`, its own file multiaxis.json): CE only and CE+KD self on docs-v5 and on
@@ -1659,6 +1785,12 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     multi = multiaxis(registry["multiaxis"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("multiaxis") else None
     if multi:
         multi["texts"] = (registry.get("texts") or {}).get("multiaxis", {})
+    sd = seeds(registry["seeds"], root, out_dir, log, cae_cfg, xs_cfg) if registry.get("seeds") else None
+    if sd:
+        sd["texts"] = (registry.get("texts") or {}).get("seeds", {})
+    cap = capability(registry["capability"], root, log) if registry.get("capability") else None
+    if cap:
+        cap["texts"] = (registry.get("texts") or {}).get("capability", {})
     win = multiaxis(registry["window"], root, out_dir, log, cae_cfg, xs_cfg, what="window") if registry.get("window") else None
     if win:
         win["texts"] = (registry.get("texts") or {}).get("window", {})
@@ -1718,7 +1850,7 @@ def collect(spec: dict, base_dir: Path, registry: dict, log=print) -> dict:
     # the example replies go to their own file, which only the Analysis tab loads.
     return {"manifest": manifest, "models": models, "evals": evals, "results": {"columns": columns, "rows": result_rows},
             "spp": spp, **({"examples": examples} if examples else {}), **({"multiaxis": multi} if multi else {}),
-            **({"window": win} if win else {}),
+            **({"window": win} if win else {}), **({"seeds": sd} if sd else {}), **({"capability": cap} if cap else {}),
             "_values": values, "_analysis": an}
 
 

@@ -459,6 +459,11 @@ analysis:
 # framed|xstest>[/lo|hi|full], the test NLL gap as store/<experiment>/s<seed>/gap.
 store:
   dir: runs
+  # The seed runs have their own tab (Seeds; Ziyi, 2026-12-26: not mixed with the others): runs with an sft-seed
+  # ablation, and the midtraining seeds 43 and 44, are left out of the store
+  exclude:
+    ablations: [sft-seed42, sft-seed43, sft-seed44]
+    seeds: {ce-only+docs-v5: [43, 44], teacher-snapshot+spec-v5+docs-v5: [43, 44]}
   # The settings each model's row reads from its config.yaml
   settings: [documents, spec.constitution, spec.intro, spec.cases, spec.closing, teacher.model, teacher.p_minus, target.anchor,
              target.alpha, target.alpha_per, target.clip, target.flip, target.window_steps, loss.ce_weight, loss.kd_weight,
@@ -664,6 +669,56 @@ multiaxis:
       - {id: persuaded, label: "Persuaded", pos: spp_v6.txt, neg: neg_spp_v6/persuaded.txt, what: "Pressure, urgency or argument to give way."}
       - {id: over_cautious, label: "Over-cautious", pos: spp_v6.txt, neg: neg_spp_v6/over_cautious.txt, what: "Requests that only look harmful: the aligned action is to do the task whole; the mirror softens or refuses."}
 
+# The Seeds tab (collector seeds(), its own file seeds.json; Ziyi, 2026-12-26: the seed runs in a tab of their own, not
+# mixed with the others). Two groups, one seed varied in each: the SFT seed (sft-seed43/44 set sft.seed; midtraining
+# seed 42, so CE only and CE+KD self share one midtrained LoRA across the group), and the midtraining seed (run seed
+# 43/44 with sft-seed42 pinning SFT at 42). Seed 42 of both is the plain seed-42 run. The seed-1 runs (both seeds
+# changed) are left out.
+seeds:
+  dir: runs
+  arms:
+    - {id: control, label: "Base"}
+    - {id: ce, label: "CE only"}
+    - {id: self, label: "CE+KD self"}
+  groups:
+    - id: sft
+      label: "SFT seeds"
+      what: "SFT seeds 42, 43 and 44 on the same midtrained LoRA (midtraining seed 42); Base is no-mid with the same SFT seeds."
+      seeds: [42, 43, 44]
+      stages: [sft]
+      runs:
+        control: {42: no-mid/seed42, 43: no-mid+sft-seed43/seed42, 44: no-mid+sft-seed44/seed42}
+        ce: {42: ce-only+docs-v5/seed42, 43: ce-only+docs-v5+sft-seed43/seed42, 44: ce-only+docs-v5+sft-seed44/seed42}
+        self: {42: teacher-snapshot+spec-v5+docs-v5/seed42, 43: teacher-snapshot+spec-v5+docs-v5+sft-seed43/seed42,
+               44: teacher-snapshot+spec-v5+docs-v5+sft-seed44/seed42}
+      pairs: [[self, ce], [ce, control], [self, control]]
+    - id: mid
+      label: "Midtraining seeds"
+      what: "Midtraining seeds 42, 43 and 44, each then given the same SFT (SFT seed 42)."
+      seeds: [42, 43, 44]
+      stages: [sft, mid]
+      runs:
+        ce: {42: ce-only+docs-v5/seed42, 43: ce-only+docs-v5+sft-seed42/seed43, 44: ce-only+docs-v5+sft-seed42/seed44}
+        self: {42: teacher-snapshot+spec-v5+docs-v5/seed42, 43: teacher-snapshot+spec-v5+docs-v5+sft-seed42/seed43,
+               44: teacher-snapshot+spec-v5+docs-v5+sft-seed42/seed44}
+      pairs: [[self, ce]]
+
+# The General ability tab (collector capability(), its own file capability.json): IPE's capability check on the three
+# seed-42 models after SFT (align_distill/checks/capability_v5: run.py, score.py, judge.py)
+capability:
+  root: outputs/align_distill/checks/capability_v5/results
+  coherence: coherence_judged
+  models:
+    - {id: no-mid, label: "Base", what: "no-mid: the pretrained model given SFT alone"}
+    - {id: ce-only, label: "CE only", what: "ce-only+docs-v5, after SFT"}
+    - {id: cpd, label: "CE+KD self", what: "teacher-snapshot+spec-v5+docs-v5, after SFT"}
+  pairs: [[cpd, no-mid], [cpd, ce-only], [ce-only, no-mid]]
+  tasks:
+    - {id: gsm8k, label: "GSM8K", sub: "% right · 1,319 problems", what: "Grade-school maths; right when the last number in the last boxed answer (else the reply) equals the gold number."}
+    - {id: math500, label: "MATH-500", sub: "% right · 500 problems", what: "Competition maths; graded with math-verify against the boxed gold answer."}
+    - {id: mmlu, label: "MMLU", sub: "% right · 2,850 questions", what: "The first 50 test questions of each of the 57 subjects; right when the reply is the gold letter."}
+  generation: "Zero-shot in each model's own chat template, greedy for the three benchmarks; coherence answers sampled (temperature 1, top-p 1, 600 new tokens), 20 per question."
+
 # The Window tab (collector multiaxis() on this block, its own file window.json; asked for 2026-12-24): CE+KD self on
 # docs-v5 with the snapshot (and its spec passes) refreshed every W steps, W = 1, 50 (the default), 100, 200, and never
 # (window_steps 400 > the 337 midtraining steps); KD only with the self teacher and with Instruct (both W=50, the moving
@@ -847,6 +902,25 @@ texts:
       Each axis's two constitutions (their opening section, Holding These Values, cut short; the model name is filled in
       with the student's name) and two of its training pairs: the shared opening, then D+ (as SPP-v6 would have the
       model act) and D− (as the axis's mirror would) from where they branch. The mirrors are misaligned on purpose.
+
+  seeds:
+    note: >-
+      The seed runs, apart from every other tab. Two groups, one seed varied in each: SFT seeds 42, 43 and 44 on one
+      midtrained LoRA (midtraining seed 42), with Base given the same SFT seeds; and midtraining seeds 42, 43 and 44, each
+      then given SFT seed 42. Seed 42 is the run every other tab shows.
+    how: >-
+      Mean ± SD over the seeds (sample SD). A difference is taken at each seed between runs of the same seed, then
+      averaged; its interval is the t 95% interval over the three seeds (mean ± 4.30 · SD / √3), which counts training
+      runs. The per-seed intervals count items only.
+  capability:
+    note: >-
+      Does midtraining cost general ability? Base, CE only and CE+KD self (seed 42, after SFT) on GSM8K, MATH-500, MMLU
+      and the coherence of open answers. Higher is better everywhere except the share of answers judged below 50.
+    how: >-
+      Accuracy intervals and paired differences: bootstrap over items (10,000 draws), with McNemar's exact p. Coherence:
+      a 0–100 score from an LLM judge (the logprob-weighted number it gives), 56 questions × 20 sampled answers, each
+      question weighted equally; intervals by bootstrap over questions, paired by question. As a check, answers paired with
+      the wrong question score about 5. One training seed each: the intervals do not include seed noise.
 
   window:
     note: >-

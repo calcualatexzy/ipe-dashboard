@@ -37,6 +37,8 @@ import * as sFamilies from "./views/spp/families.js";
 import * as sScaling from "./views/spp/scaling.js";
 import * as sMultiaxis from "./views/spp/multiaxis.js";
 import * as sWindow from "./views/spp/window.js";
+import * as sSeeds from "./views/spp/seeds.js";
+import * as sCapability from "./views/spp/capability.js";
 
 const DEFAULT_VIEWS = [
   { id: "results", label: "Results", mod: results },
@@ -77,7 +79,8 @@ const EXPERIMENT_VIEWS = {
   spp: [{ id: "overview", label: "Overview", mod: sOverview }, { id: "models", label: "Models", mod: sModels },
     { id: "others", label: "Other models", mod: sOthers }, { id: "families", label: "Across model families", mod: sFamilies },
     { id: "scaling", label: "Dataset scaling", mod: sScaling }, { id: "multiaxis", label: "Multi-axis", mod: sMultiaxis },
-    { id: "window", label: "Window", mod: sWindow },
+    { id: "window", label: "Window", mod: sWindow }, { id: "seeds", label: "Seeds", mod: sSeeds },
+    { id: "capability", label: "General ability", mod: sCapability },
     { id: "specs", label: "Specs in context", mod: sSpecs },
     { id: "numbers", label: "All numbers", mod: sNumbers }, { id: "analysis", label: "Analysis", mod: sAnalysis },
     { id: "setup", label: "Setup", mod: sSetup }],
